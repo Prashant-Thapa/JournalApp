@@ -1,0 +1,41 @@
+﻿<?xml version="1.0" encoding="utf-8" ?>
+<Application xmlns="http://schemas.microsoft.com/dotnet/2021/maui"
+             xmlns:x="http://schemas.microsoft.com/winfx/2009/xaml"
+             x:Class="JournalApp.App">
+
+    <Application.Resources>
+        <ResourceDictionary>
+            <!-- Modern, soft color palette -->
+            <Color x:Key="PrimaryColor">#4A90E2</Color>       <!-- Soft Blue -->
+            <Color x:Key="SecondaryColor">#F0F4F8</Color>    <!-- Light Gray Background -->
+            <Color x:Key="AccentColor">#50E3C2</Color>       <!-- Mint Green -->
+            <Color x:Key="TextColor">#1C1C1E</Color>         <!-- Dark text for readability -->
+            <Color x:Key="PlaceholderColor">#8E8E93</Color>  <!-- Placeholder text -->
+
+            <!-- Button Style -->
+            <Style TargetType="Button">
+                <Setter Property="BackgroundColor" Value="{StaticResource PrimaryColor}" />
+                <Setter Property="TextColor" Value="White" />
+                <Setter Property="CornerRadius" Value="12" />
+                <Setter Property="Padding" Value="14,10" />
+                <Setter Property="FontAttributes" Value="Bold"/>
+                <Setter Property="FontSize" Value="16"/>
+            </Style>
+
+            <!-- Entry/Editor wrapped in Frame for rounded corner -->
+            <Style TargetType="Frame">
+                <Setter Property="CornerRadius" Value="12"/>
+                <Setter Property="Padding" Value="0"/>
+                <Setter Property="BackgroundColor" Value="White"/>
+                <Setter Property="HasShadow" Value="True"/>
+                <Setter Property="Margin" Value="0,5"/>
+            </Style>
+
+            <!-- Label Style -->
+            <Style TargetType="Label">
+                <Setter Property="TextColor" Value="{StaticResource TextColor}" />
+                <Setter Property="FontSize" Value="16" />
+            </Style>
+        </ResourceDictionary>
+    </Application.Resources>
+</Application>
