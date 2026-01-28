@@ -1,0 +1,271 @@
+@* 
+    Markdown Editor Component
+    Provides rich text editing with markdown support
+*@
+
+<div class="markdown-editor @(IsDarkTheme ? "dark-theme" : "")">
+    <div class="editor-toolbar">
+        <button type="button" class="toolbar-btn" @onclick="@(() => InsertFormat("**", "**"))" title="Bold">
+            <strong>B</strong>
+        </button>
+        <button type="button" class="toolbar-btn" @onclick="@(() => InsertFormat("*", "*"))" title="Italic">
+            <em>I</em>
+        </button>
+        <button type="button" class="toolbar-btn" @onclick='@(() => InsertFormat("# ", ""))' title="Heading 1">
+            H1
+        </button>
+        <button type="button" class="toolbar-btn" @onclick='@(() => InsertFormat("## ", ""))' title="Heading 2">
+            H2
+        </button>
+        <button type="button" class="toolbar-btn" @onclick='@(() => InsertFormat("### ", ""))' title="Heading 3">
+            H3
+        </button>
+        <button type="button" class="toolbar-btn" @onclick='@(() => InsertFormat("- ", ""))' title="Bullet List">
+            •
+        </button>
+        <button type="button" class="toolbar-btn" @onclick='@(() => InsertFormat("1. ", ""))' title="Numbered List">
+            1.
+        </button>
+        <button type="button" class="toolbar-btn" @onclick="InsertLink" title="Link">
+            🔗
+        </button>
+        <button type="button" class="toolbar-btn" @onclick='@(() => InsertFormat("> ", ""))' title="Quote">
+            ❝
+        </button>
+        <button type="button" class="toolbar-btn" @onclick="@(() => InsertFormat("`", "`"))" title="Code">
+            { }
+        </button>
+        <div class="toolbar-spacer"></div>
+        <button type="button" class="toolbar-btn preview-btn @(ShowPreview ? "active" : "")" @onclick="TogglePreview" title="Preview">
+            👁
+        </button>
+    </div>
+
+    <div class="editor-container">
+        @if (!ShowPreview)
+        {
+            <textarea @bind="Content" 
+                      @bind:event="oninput" 
+                      @onkeydown="HandleKeyDown"
+                      @ref="textareaRef"
+                      class="editor-textarea" 
+                      placeholder="@Placeholder"
+                      rows="@Rows"></textarea>
+        }
+        else
+        {
+            <div class="markdown-preview">
+                @((MarkupString)RenderMarkdown(Content ?? ""))
+            </div>
+        }
+    </div>
+
+    <div class="editor-footer">
+        <span class="word-count">@WordCount words</span>
+    </div>
+</div>
+
+@code {
+    [Parameter] public string Content { get; set; } = "";
+    [Parameter] public EventCallback<string> ContentChanged { get; set; }
+    [Parameter] public string Placeholder { get; set; } = "Write your thoughts...";
+    [Parameter] public int Rows { get; set; } = 15;
+    [Parameter] public bool IsDarkTheme { get; set; } = false;
+
+    private bool ShowPreview { get; set; } = false;
+    private ElementReference textareaRef;
+
+    private int WordCount => string.IsNullOrWhiteSpace(Content) 
+        ? 0 
+        : Content.Split(new[] { ' ', '\n', '\r', '\t' }, StringSplitOptions.RemoveEmptyEntries).Length;
+
+    private async Task InsertFormat(string prefix, string suffix)
+    {
+        Content = Content + prefix + suffix;
+        await ContentChanged.InvokeAsync(Content);
+    }
+
+    private async Task InsertLink()
+    {
+        Content = Content + "[Link Text](https://url.com)";
+        await ContentChanged.InvokeAsync(Content);
+    }
+
+    private void TogglePreview()
+    {
+        ShowPreview = !ShowPreview;
+    }
+
+    private async Task HandleKeyDown(KeyboardEventArgs e)
+    {
+        // Tab key handling for lists
+        if (e.Key == "Tab")
+        {
+            Content = Content + "    ";
+            await ContentChanged.InvokeAsync(Content);
+        }
+    }
+
+    private string RenderMarkdown(string markdown)
+    {
+        if (string.IsNullOrEmpty(markdown))
+        {
+            return "<p class='preview-placeholder'>Nothing to preview</p>";
+        }
+
+        // Using the basic pipeline since extensions may not be available
+        return Markdig.Markdown.ToHtml(markdown);
+    }
+}
+
+<style>
+    .markdown-editor {
+        border: 1px solid #ddd;
+        border-radius: 8px;
+        overflow: hidden;
+        background: #fff;
+    }
+
+    .markdown-editor.dark-theme {
+        background: #1e1e1e;
+        border-color: #444;
+    }
+
+    .editor-toolbar {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 4px;
+        padding: 8px;
+        background: #f5f5f5;
+        border-bottom: 1px solid #ddd;
+    }
+
+    .dark-theme .editor-toolbar {
+        background: #2d2d2d;
+        border-color: #444;
+    }
+
+    .toolbar-btn {
+        padding: 6px 12px;
+        border: 1px solid #ccc;
+        background: #fff;
+        border-radius: 4px;
+        cursor: pointer;
+        font-size: 14px;
+        min-width: 32px;
+        transition: all 0.2s;
+    }
+
+    .toolbar-btn:hover {
+        background: #e9e9e9;
+        border-color: #999;
+    }
+
+    .dark-theme .toolbar-btn {
+        background: #3d3d3d;
+        border-color: #555;
+        color: #fff;
+    }
+
+    .dark-theme .toolbar-btn:hover {
+        background: #4d4d4d;
+    }
+
+    .toolbar-btn.active {
+        background: #512BD4;
+        color: #fff;
+        border-color: #512BD4;
+    }
+
+    .toolbar-spacer {
+        flex-grow: 1;
+    }
+
+    .editor-container {
+        min-height: 300px;
+    }
+
+    .editor-textarea {
+        width: 100%;
+        padding: 16px;
+        border: none;
+        resize: vertical;
+        font-family: 'Monaco', 'Menlo', 'Ubuntu Mono', monospace;
+        font-size: 14px;
+        line-height: 1.6;
+        min-height: 300px;
+    }
+
+    .editor-textarea:focus {
+        outline: none;
+    }
+
+    .dark-theme .editor-textarea {
+        background: #1e1e1e;
+        color: #e0e0e0;
+    }
+
+    .markdown-preview {
+        padding: 16px;
+        min-height: 300px;
+        line-height: 1.6;
+    }
+
+    .dark-theme .markdown-preview {
+        color: #e0e0e0;
+    }
+
+    .markdown-preview h1,
+    .markdown-preview h2,
+    .markdown-preview h3 {
+        margin-top: 1em;
+        margin-bottom: 0.5em;
+        color: #512BD4;
+    }
+
+    .markdown-preview ul,
+    .markdown-preview ol {
+        padding-left: 2em;
+    }
+
+    .markdown-preview blockquote {
+        border-left: 4px solid #512BD4;
+        padding-left: 1em;
+        margin-left: 0;
+        color: #666;
+    }
+
+    .markdown-preview code {
+        background: #f4f4f4;
+        padding: 2px 6px;
+        border-radius: 4px;
+        font-family: 'Monaco', 'Menlo', monospace;
+    }
+
+    .dark-theme .markdown-preview code {
+        background: #3d3d3d;
+    }
+
+    .markdown-preview a {
+        color: #512BD4;
+    }
+
+    .preview-placeholder {
+        color: #999;
+        font-style: italic;
+    }
+
+    .editor-footer {
+        padding: 8px 16px;
+        background: #f9f9f9;
+        border-top: 1px solid #ddd;
+        font-size: 12px;
+        color: #666;
+    }
+
+    .dark-theme .editor-footer {
+        background: #2d2d2d;
+        border-color: #444;
+        color: #999;
+    }
+</style>

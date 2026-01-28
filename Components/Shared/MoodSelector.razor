@@ -1,0 +1,292 @@
+@*
+    Mood Selector Component
+    Allows selecting primary mood (required) and up to 2 secondary moods
+*@
+
+<div class="mood-selector @(IsDarkTheme ? "dark-theme" : "")">
+    <div class="mood-section">
+        <label class="mood-label">Primary Mood <span class="required">*</span></label>
+        <div class="mood-grid">
+            @foreach (var mood in Moods)
+            {
+                <button type="button" 
+                        class="mood-item @(PrimaryMoodId == mood.Id ? "selected primary" : "")"
+                        style="--mood-color: @mood.Color"
+                        @onclick="() => SelectPrimaryMood(mood.Id)"
+                        disabled="@(SecondaryMood1Id == mood.Id || SecondaryMood2Id == mood.Id)">
+                    <span class="mood-emoji">@mood.Emoji</span>
+                    <span class="mood-name">@mood.Name</span>
+                </button>
+            }
+        </div>
+    </div>
+
+    <div class="mood-section">
+        <label class="mood-label">Secondary Moods <span class="optional">(optional, up to 2)</span></label>
+        <div class="mood-grid">
+            @foreach (var mood in Moods)
+            {
+                var isSelected = SecondaryMood1Id == mood.Id || SecondaryMood2Id == mood.Id;
+                var isDisabled = PrimaryMoodId == mood.Id || 
+                                 (!isSelected && SecondaryMood1Id.HasValue && SecondaryMood2Id.HasValue);
+
+                <button type="button" 
+                        class="mood-item @(isSelected ? "selected secondary" : "")"
+                        style="--mood-color: @mood.Color"
+                        @onclick="() => ToggleSecondaryMood(mood.Id)"
+                        disabled="@isDisabled">
+                    <span class="mood-emoji">@mood.Emoji</span>
+                    <span class="mood-name">@mood.Name</span>
+                </button>
+            }
+        </div>
+    </div>
+
+    @if (PrimaryMoodId > 0 || SecondaryMood1Id.HasValue || SecondaryMood2Id.HasValue)
+    {
+        <div class="selected-moods">
+            <span class="selected-label">Selected: </span>
+            @if (PrimaryMoodId > 0)
+            {
+                var primaryMood = Moods.FirstOrDefault(m => m.Id == PrimaryMoodId);
+                if (primaryMood != null)
+                {
+                    <span class="selected-mood primary" style="background-color: @primaryMood.Color">
+                        @primaryMood.Emoji @primaryMood.Name
+                    </span>
+                }
+            }
+            @if (SecondaryMood1Id.HasValue)
+            {
+                var mood = Moods.FirstOrDefault(m => m.Id == SecondaryMood1Id);
+                if (mood != null)
+                {
+                    <span class="selected-mood secondary" style="background-color: @mood.Color">
+                        @mood.Emoji @mood.Name
+                        <button type="button" class="remove-mood" @onclick="() => RemoveSecondaryMood(mood.Id)">×</button>
+                    </span>
+                }
+            }
+            @if (SecondaryMood2Id.HasValue)
+            {
+                var mood = Moods.FirstOrDefault(m => m.Id == SecondaryMood2Id);
+                if (mood != null)
+                {
+                    <span class="selected-mood secondary" style="background-color: @mood.Color">
+                        @mood.Emoji @mood.Name
+                        <button type="button" class="remove-mood" @onclick="() => RemoveSecondaryMood(mood.Id)">×</button>
+                    </span>
+                }
+            }
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public List<Mood> Moods { get; set; } = new();
+    [Parameter] public int PrimaryMoodId { get; set; }
+    [Parameter] public EventCallback<int> PrimaryMoodIdChanged { get; set; }
+    [Parameter] public int? SecondaryMood1Id { get; set; }
+    [Parameter] public EventCallback<int?> SecondaryMood1IdChanged { get; set; }
+    [Parameter] public int? SecondaryMood2Id { get; set; }
+    [Parameter] public EventCallback<int?> SecondaryMood2IdChanged { get; set; }
+    [Parameter] public bool IsDarkTheme { get; set; } = false;
+
+    private async Task SelectPrimaryMood(int moodId)
+    {
+        PrimaryMoodId = moodId;
+        await PrimaryMoodIdChanged.InvokeAsync(moodId);
+    }
+
+    private async Task ToggleSecondaryMood(int moodId)
+    {
+        if (SecondaryMood1Id == moodId)
+        {
+            SecondaryMood1Id = SecondaryMood2Id;
+            SecondaryMood2Id = null;
+            await SecondaryMood1IdChanged.InvokeAsync(SecondaryMood1Id);
+            await SecondaryMood2IdChanged.InvokeAsync(SecondaryMood2Id);
+        }
+        else if (SecondaryMood2Id == moodId)
+        {
+            SecondaryMood2Id = null;
+            await SecondaryMood2IdChanged.InvokeAsync(SecondaryMood2Id);
+        }
+        else if (!SecondaryMood1Id.HasValue)
+        {
+            SecondaryMood1Id = moodId;
+            await SecondaryMood1IdChanged.InvokeAsync(SecondaryMood1Id);
+        }
+        else if (!SecondaryMood2Id.HasValue)
+        {
+            SecondaryMood2Id = moodId;
+            await SecondaryMood2IdChanged.InvokeAsync(SecondaryMood2Id);
+        }
+    }
+
+    private async Task RemoveSecondaryMood(int moodId)
+    {
+        if (SecondaryMood1Id == moodId)
+        {
+            SecondaryMood1Id = SecondaryMood2Id;
+            SecondaryMood2Id = null;
+        }
+        else if (SecondaryMood2Id == moodId)
+        {
+            SecondaryMood2Id = null;
+        }
+        await SecondaryMood1IdChanged.InvokeAsync(SecondaryMood1Id);
+        await SecondaryMood2IdChanged.InvokeAsync(SecondaryMood2Id);
+    }
+}
+
+<style>
+    .mood-selector {
+        padding: 16px 0;
+    }
+
+    .mood-section {
+        margin-bottom: 24px;
+    }
+
+    .mood-label {
+        display: block;
+        font-weight: 600;
+        margin-bottom: 12px;
+        color: #333;
+    }
+
+    .dark-theme .mood-label {
+        color: #e0e0e0;
+    }
+
+    .required {
+        color: #e74c3c;
+    }
+
+    .optional {
+        font-weight: normal;
+        color: #888;
+        font-size: 0.9em;
+    }
+
+    .mood-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fill, minmax(100px, 1fr));
+        gap: 10px;
+    }
+
+    .mood-item {
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        padding: 12px 8px;
+        border: 2px solid #ddd;
+        border-radius: 12px;
+        background: #fff;
+        cursor: pointer;
+        transition: all 0.2s;
+    }
+
+    .mood-item:hover:not(:disabled) {
+        border-color: var(--mood-color);
+        transform: translateY(-2px);
+        box-shadow: 0 4px 12px rgba(0,0,0,0.1);
+    }
+
+    .mood-item.selected {
+        border-color: var(--mood-color);
+        background: linear-gradient(135deg, var(--mood-color)20, #fff);
+    }
+
+    .mood-item.selected.primary {
+        border-width: 3px;
+        box-shadow: 0 0 0 3px var(--mood-color)40;
+    }
+
+    .mood-item:disabled {
+        opacity: 0.4;
+        cursor: not-allowed;
+    }
+
+    .dark-theme .mood-item {
+        background: #2d2d2d;
+        border-color: #444;
+    }
+
+    .dark-theme .mood-item.selected {
+        background: linear-gradient(135deg, var(--mood-color)30, #2d2d2d);
+    }
+
+    .mood-emoji {
+        font-size: 28px;
+        margin-bottom: 4px;
+    }
+
+    .mood-name {
+        font-size: 12px;
+        color: #666;
+        text-align: center;
+    }
+
+    .dark-theme .mood-name {
+        color: #bbb;
+    }
+
+    .selected-moods {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        padding: 12px;
+        background: #f9f9f9;
+        border-radius: 8px;
+    }
+
+    .dark-theme .selected-moods {
+        background: #2d2d2d;
+    }
+
+    .selected-label {
+        font-weight: 500;
+        color: #666;
+    }
+
+    .dark-theme .selected-label {
+        color: #aaa;
+    }
+
+    .selected-mood {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 6px 12px;
+        border-radius: 20px;
+        font-size: 14px;
+        color: #fff;
+        text-shadow: 0 1px 2px rgba(0,0,0,0.2);
+    }
+
+    .selected-mood.primary {
+        font-weight: 600;
+    }
+
+    .remove-mood {
+        background: rgba(255,255,255,0.3);
+        border: none;
+        border-radius: 50%;
+        width: 18px;
+        height: 18px;
+        font-size: 14px;
+        line-height: 1;
+        cursor: pointer;
+        color: #fff;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    .remove-mood:hover {
+        background: rgba(255,255,255,0.5);
+    }
+</style>

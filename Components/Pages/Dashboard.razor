@@ -1,0 +1,633 @@
+@page "/dashboard"
+@inject IJournalService JournalService
+@inject IMoodService MoodService
+@inject ITagService TagService
+@inject IStreakService StreakService
+@inject ISettingsService SettingsService
+@inject IAuthService AuthService
+@inject NavigationManager Navigation
+
+<div class="dashboard-page @(IsDarkTheme ? "dark-theme" : "")">
+    <div class="page-header">
+        <h1>📊 Dashboard & Insights</h1>
+    </div>
+
+    @if (IsLoading)
+    {
+        <div class="loading">
+            <div class="spinner"></div>
+            <p>Loading analytics...</p>
+        </div>
+    }
+    else
+    {
+        <div class="dashboard-grid">
+            <!-- Streak Stats -->
+            <div class="dashboard-card streak-card">
+                <h2>🔥 Streak Overview</h2>
+                <div class="streak-stats">
+                    <div class="streak-stat main">
+                        <span class="stat-value">@StreakInfo.CurrentStreak</span>
+                        <span class="stat-label">Current Streak</span>
+                    </div>
+                    <div class="streak-stat">
+                        <span class="stat-value">@StreakInfo.LongestStreak</span>
+                        <span class="stat-label">Longest Streak</span>
+                    </div>
+                    <div class="streak-stat">
+                        <span class="stat-value">@StreakInfo.TotalEntries</span>
+                        <span class="stat-label">Total Entries</span>
+                    </div>
+                    <div class="streak-stat">
+                        <span class="stat-value">@StreakInfo.TotalMissedDays</span>
+                        <span class="stat-label">Missed Days</span>
+                    </div>
+                </div>
+                @if (StreakInfo.StartDate.HasValue)
+                {
+                    <p class="journey-info">Your journaling journey started on @StreakInfo.StartDate.Value.ToString("MMMM dd, yyyy")</p>
+                }
+            </div>
+
+            <!-- Mood Distribution -->
+            <div class="dashboard-card">
+                <h2>😊 Mood Distribution</h2>
+                @if (MoodDistribution.Any())
+                {
+                    <div class="mood-chart">
+                        @foreach (var (mood, count) in MoodDistribution.OrderByDescending(m => m.Value).Take(8))
+                        {
+                            var percentage = TotalMoodCount > 0 ? (count * 100.0 / TotalMoodCount) : 0;
+                            <div class="mood-bar-item">
+                                <div class="mood-bar-label">
+                                    <span class="mood-emoji">@mood.Emoji</span>
+                                    <span class="mood-name">@mood.Name</span>
+                                    <span class="mood-count">@count</span>
+                                </div>
+                                <div class="mood-bar-container">
+                                    <div class="mood-bar" style="width: @percentage%; background-color: @mood.Color"></div>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                }
+                else
+                {
+                    <p class="no-data">No mood data yet. Start journaling to see your mood patterns!</p>
+                }
+            </div>
+
+            <!-- Frequent Moods -->
+            <div class="dashboard-card">
+                <h2>🏆 Most Frequent Moods</h2>
+                @if (FrequentMoods.Any())
+                {
+                    <div class="frequent-moods">
+                        @foreach (var (index, (mood, count)) in FrequentMoods.Select((m, i) => (i, m)))
+                        {
+                            <div class="frequent-mood-item">
+                                <span class="rank @(index == 0 ? "gold" : index == 1 ? "silver" : "bronze")">@(index + 1)</span>
+                                <span class="mood-display" style="background-color: @mood.Color">
+                                    @mood.Emoji @mood.Name
+                                </span>
+                                <span class="count">@count times</span>
+                            </div>
+                        }
+                    </div>
+                }
+                else
+                {
+                    <p class="no-data">Start journaling to track your moods!</p>
+                }
+            </div>
+
+            <!-- Tag Usage -->
+            <div class="dashboard-card">
+                <h2>🏷️ Most Used Tags</h2>
+                @if (TagUsage.Any())
+                {
+                    <div class="tag-usage">
+                        @foreach (var (tag, count) in TagUsage.OrderByDescending(t => t.Value).Take(10))
+                        {
+                            <div class="tag-item" style="--tag-color: @tag.Color">
+                                <span class="tag-name">@tag.Name</span>
+                                <span class="tag-count">@count</span>
+                            </div>
+                        }
+                    </div>
+                }
+                else
+                {
+                    <p class="no-data">No tags used yet. Add tags to your entries!</p>
+                }
+            </div>
+
+            <!-- Word Count Stats -->
+            <div class="dashboard-card">
+                <h2>📝 Writing Statistics</h2>
+                <div class="writing-stats">
+                    <div class="writing-stat">
+                        <span class="stat-value">@TotalWordCount.ToString("N0")</span>
+                        <span class="stat-label">Total Words Written</span>
+                    </div>
+                    <div class="writing-stat">
+                        <span class="stat-value">@AverageWordCount.ToString("N0")</span>
+                        <span class="stat-label">Avg. Words per Entry</span>
+                    </div>
+                </div>
+
+                @if (WordCountTrend.Any())
+                {
+                    <h3>Word Count Trend (Last 14 Days)</h3>
+                    <div class="word-trend-chart">
+                        @{
+                            var maxWords = WordCountTrend.Values.DefaultIfEmpty(1).Max();
+                        }
+                        @foreach (var day in Enumerable.Range(0, 14).Select(i => DateTime.Today.AddDays(-13 + i)))
+                        {
+                            var wordCount = WordCountTrend.GetValueOrDefault(day.Date, 0);
+                            var height = maxWords > 0 ? (wordCount * 100.0 / maxWords) : 0;
+                            <div class="trend-bar-container">
+                                <div class="trend-bar @(wordCount == 0 ? "empty" : "")" 
+                                     style="height: @height%"
+                                     title="@day.ToString("MMM dd"): @wordCount words"></div>
+                                <span class="trend-label">@day.ToString("dd")</span>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+
+            <!-- Tag Breakdown Pie -->
+            <div class="dashboard-card">
+                <h2>📊 Tag Breakdown</h2>
+                @if (TagUsage.Any())
+                {
+                    <div class="tag-breakdown">
+                        @{
+                            var totalTags = TagUsage.Values.Sum();
+                            var colors = new[] { "#512BD4", "#e74c3c", "#2ecc71", "#f39c12", "#9b59b6", "#1abc9c", "#e91e63", "#3498db" };
+                        }
+                        <div class="pie-legend">
+                            @foreach (var ((tag, count), index) in TagUsage.OrderByDescending(t => t.Value).Take(8).Select((t, i) => (t, i)))
+                            {
+                                var percentage = totalTags > 0 ? (count * 100.0 / totalTags) : 0;
+                                <div class="legend-item">
+                                    <span class="legend-color" style="background-color: @tag.Color"></span>
+                                    <span class="legend-text">@tag.Name</span>
+                                    <span class="legend-value">@percentage.ToString("N1")%</span>
+                                </div>
+                            }
+                        </div>
+                    </div>
+                }
+                else
+                {
+                    <p class="no-data">Add tags to your entries to see the breakdown!</p>
+                }
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    private StreakInfo StreakInfo { get; set; } = new();
+    private Dictionary<Mood, int> MoodDistribution { get; set; } = new();
+    private List<(Mood Mood, int Count)> FrequentMoods { get; set; } = new();
+    private Dictionary<Tag, int> TagUsage { get; set; } = new();
+    private Dictionary<DateTime, int> WordCountTrend { get; set; } = new();
+
+    private int TotalWordCount { get; set; }
+    private int AverageWordCount { get; set; }
+    private int TotalMoodCount => MoodDistribution.Values.Sum();
+
+    private bool IsLoading { get; set; } = true;
+    private bool IsDarkTheme { get; set; } = false;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!AuthService.IsAuthenticated)
+        {
+            Navigation.NavigateTo("/");
+            return;
+        }
+
+        try
+        {
+            var theme = await SettingsService.GetThemeAsync();
+            IsDarkTheme = theme == "dark";
+
+            // Load all analytics data
+            await Task.WhenAll(
+                LoadStreakInfo(),
+                LoadMoodDistribution(),
+                LoadFrequentMoods(),
+                LoadTagUsage(),
+                LoadWordCountStats()
+            );
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Error loading dashboard: {ex.Message}");
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+
+    private async Task LoadStreakInfo()
+    {
+        StreakInfo = await StreakService.GetStreakInfoAsync();
+    }
+
+    private async Task LoadMoodDistribution()
+    {
+        MoodDistribution = await MoodService.GetMoodDistributionAsync();
+    }
+
+    private async Task LoadFrequentMoods()
+    {
+        FrequentMoods = await MoodService.GetFrequentMoodsAsync(5);
+    }
+
+    private async Task LoadTagUsage()
+    {
+        TagUsage = await TagService.GetTagUsageAsync();
+    }
+
+    private async Task LoadWordCountStats()
+    {
+        TotalWordCount = await JournalService.GetTotalWordCountAsync();
+        
+        var entries = await JournalService.GetAllEntriesAsync();
+        AverageWordCount = entries.Count > 0 ? TotalWordCount / entries.Count : 0;
+
+        WordCountTrend = await JournalService.GetWordCountTrendAsync(14);
+    }
+}
+
+<style>
+    .dashboard-page {
+        padding: 24px;
+        max-width: 1200px;
+        margin: 0 auto;
+    }
+
+    .page-header h1 {
+        margin: 0 0 24px;
+        color: #333;
+    }
+
+    .dark-theme .page-header h1 {
+        color: #e0e0e0;
+    }
+
+    .dashboard-grid {
+        display: grid;
+        grid-template-columns: repeat(auto-fit, minmax(350px, 1fr));
+        gap: 24px;
+    }
+
+    .dashboard-card {
+        background: #fff;
+        border-radius: 16px;
+        padding: 24px;
+        box-shadow: 0 2px 12px rgba(0,0,0,0.08);
+    }
+
+    .dark-theme .dashboard-card {
+        background: #1e1e1e;
+        box-shadow: 0 2px 12px rgba(0,0,0,0.2);
+    }
+
+    .dashboard-card h2 {
+        margin: 0 0 20px;
+        font-size: 18px;
+        color: #333;
+    }
+
+    .dark-theme .dashboard-card h2 {
+        color: #e0e0e0;
+    }
+
+    .dashboard-card h3 {
+        margin: 20px 0 12px;
+        font-size: 14px;
+        color: #666;
+    }
+
+    .dark-theme .dashboard-card h3 {
+        color: #aaa;
+    }
+
+    /* Streak Card */
+    .streak-card {
+        grid-column: span 2;
+        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        color: #fff;
+    }
+
+    .streak-card h2 {
+        color: #fff;
+    }
+
+    .streak-stats {
+        display: grid;
+        grid-template-columns: repeat(4, 1fr);
+        gap: 20px;
+    }
+
+    .streak-stat {
+        text-align: center;
+        padding: 16px;
+        background: rgba(255,255,255,0.15);
+        border-radius: 12px;
+    }
+
+    .streak-stat.main {
+        background: rgba(255,255,255,0.25);
+    }
+
+    .streak-stat .stat-value {
+        display: block;
+        font-size: 32px;
+        font-weight: 700;
+    }
+
+    .streak-stat .stat-label {
+        font-size: 13px;
+        opacity: 0.9;
+    }
+
+    .journey-info {
+        margin-top: 16px;
+        text-align: center;
+        opacity: 0.9;
+        font-size: 14px;
+    }
+
+    /* Mood Chart */
+    .mood-chart {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+    }
+
+    .mood-bar-item {
+        display: flex;
+        flex-direction: column;
+        gap: 4px;
+    }
+
+    .mood-bar-label {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+    }
+
+    .mood-emoji {
+        font-size: 18px;
+    }
+
+    .mood-name {
+        flex: 1;
+        font-size: 14px;
+        color: #333;
+    }
+
+    .dark-theme .mood-name {
+        color: #e0e0e0;
+    }
+
+    .mood-count {
+        font-weight: 600;
+        color: #512BD4;
+    }
+
+    .mood-bar-container {
+        height: 12px;
+        background: #f0f0f0;
+        border-radius: 6px;
+        overflow: hidden;
+    }
+
+    .dark-theme .mood-bar-container {
+        background: #2d2d2d;
+    }
+
+    .mood-bar {
+        height: 100%;
+        border-radius: 6px;
+        transition: width 0.5s ease;
+    }
+
+    /* Frequent Moods */
+    .frequent-moods {
+        display: flex;
+        flex-direction: column;
+        gap: 12px;
+    }
+
+    .frequent-mood-item {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+    }
+
+    .rank {
+        width: 28px;
+        height: 28px;
+        border-radius: 50%;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+        font-weight: 700;
+        font-size: 14px;
+        background: #ddd;
+        color: #333;
+    }
+
+    .rank.gold { background: #FFD700; color: #333; }
+    .rank.silver { background: #C0C0C0; color: #333; }
+    .rank.bronze { background: #CD7F32; color: #fff; }
+
+    .mood-display {
+        padding: 6px 14px;
+        border-radius: 20px;
+        color: #fff;
+        font-size: 14px;
+    }
+
+    .frequent-mood-item .count {
+        margin-left: auto;
+        color: #888;
+        font-size: 13px;
+    }
+
+    /* Tag Usage */
+    .tag-usage {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+
+    .tag-item {
+        display: flex;
+        align-items: center;
+        gap: 6px;
+        padding: 8px 14px;
+        background: var(--tag-color);
+        border-radius: 20px;
+        color: #fff;
+    }
+
+    .tag-item .tag-count {
+        background: rgba(255,255,255,0.3);
+        padding: 2px 8px;
+        border-radius: 10px;
+        font-size: 12px;
+    }
+
+    /* Writing Stats */
+    .writing-stats {
+        display: grid;
+        grid-template-columns: repeat(2, 1fr);
+        gap: 16px;
+    }
+
+    .writing-stat {
+        text-align: center;
+        padding: 20px;
+        background: #f9f9f9;
+        border-radius: 12px;
+    }
+
+    .dark-theme .writing-stat {
+        background: #2d2d2d;
+    }
+
+    .writing-stat .stat-value {
+        display: block;
+        font-size: 28px;
+        font-weight: 700;
+        color: #512BD4;
+    }
+
+    .writing-stat .stat-label {
+        font-size: 13px;
+        color: #666;
+    }
+
+    .dark-theme .writing-stat .stat-label {
+        color: #aaa;
+    }
+
+    /* Word Trend Chart */
+    .word-trend-chart {
+        display: flex;
+        align-items: flex-end;
+        gap: 4px;
+        height: 120px;
+        padding-top: 20px;
+    }
+
+    .trend-bar-container {
+        flex: 1;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        height: 100%;
+    }
+
+    .trend-bar {
+        width: 100%;
+        background: #512BD4;
+        border-radius: 4px 4px 0 0;
+        min-height: 4px;
+        transition: height 0.5s ease;
+    }
+
+    .trend-bar.empty {
+        background: #ddd;
+    }
+
+    .dark-theme .trend-bar.empty {
+        background: #444;
+    }
+
+    .trend-label {
+        font-size: 10px;
+        color: #888;
+        margin-top: 4px;
+    }
+
+    /* Tag Breakdown */
+    .pie-legend {
+        display: flex;
+        flex-direction: column;
+        gap: 8px;
+    }
+
+    .legend-item {
+        display: flex;
+        align-items: center;
+        gap: 8px;
+    }
+
+    .legend-color {
+        width: 16px;
+        height: 16px;
+        border-radius: 4px;
+    }
+
+    .legend-text {
+        flex: 1;
+        color: #333;
+    }
+
+    .dark-theme .legend-text {
+        color: #e0e0e0;
+    }
+
+    .legend-value {
+        font-weight: 600;
+        color: #512BD4;
+    }
+
+    .no-data {
+        color: #888;
+        text-align: center;
+        padding: 20px;
+    }
+
+    .loading {
+        text-align: center;
+        padding: 60px;
+    }
+
+    .spinner {
+        width: 40px;
+        height: 40px;
+        border: 4px solid #f3f3f3;
+        border-top: 4px solid #512BD4;
+        border-radius: 50%;
+        margin: 0 auto 16px;
+        animation: spin 1s linear infinite;
+    }
+
+    @@keyframes spin {
+        0% { transform: rotate(0deg); }
+        100% { transform: rotate(360deg); }
+    }
+
+    @@media (max-width: 768px) {
+        .streak-card {
+            grid-column: span 1;
+        }
+
+        .streak-stats {
+            grid-template-columns: repeat(2, 1fr);
+        }
+    }
+</style>

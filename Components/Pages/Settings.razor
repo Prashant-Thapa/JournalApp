@@ -1,0 +1,764 @@
+@page "/settings"
+@inject ISettingsService SettingsService
+@inject IAuthService AuthService
+@inject NavigationManager Navigation
+
+<div class="settings-page @(IsDarkTheme ? "dark-theme" : "")">
+    <div class="page-header">
+        <h1>⚙️ Settings</h1>
+    </div>
+
+    @if (IsLoading)
+    {
+        <div class="loading">
+            <div class="spinner"></div>
+            <p>Loading settings...</p>
+        </div>
+    }
+    else
+    {
+        <div class="settings-sections">
+            <!-- Theme Settings -->
+            <div class="settings-card">
+                <h2>🎨 Theme Customization</h2>
+                
+                <div class="setting-group">
+                    <label>Theme</label>
+                    <div class="theme-options">
+                        <button class="theme-option @(CurrentTheme == "light" ? "active" : "")"
+                                @onclick='() => SetTheme("light")'>
+                            <span class="theme-icon">☀️</span>
+                            <span class="theme-name">Light</span>
+                        </button>
+                        <button class="theme-option @(CurrentTheme == "dark" ? "active" : "")"
+                                @onclick='() => SetTheme("dark")'>
+                            <span class="theme-icon">🌙</span>
+                            <span class="theme-name">Dark</span>
+                        </button>
+                        <button class="theme-option @(CurrentTheme == "custom" ? "active" : "")"
+                                @onclick='() => SetTheme("custom")'>
+                            <span class="theme-icon">🎨</span>
+                            <span class="theme-name">Custom</span>
+                        </button>
+                    </div>
+                </div>
+
+                @if (CurrentTheme == "custom")
+                {
+                    <div class="setting-group">
+                        <label>Primary Color</label>
+                        <div class="color-picker-group">
+                            <input type="color" @bind="PrimaryColor" class="color-picker" />
+                            <input type="text" @bind="PrimaryColor" class="color-text" placeholder="#512BD4" />
+                        </div>
+                    </div>
+
+                    <div class="setting-group">
+                        <label>Secondary Color</label>
+                        <div class="color-picker-group">
+                            <input type="color" @bind="SecondaryColor" class="color-picker" />
+                            <input type="text" @bind="SecondaryColor" class="color-text" placeholder="#DFD8F7" />
+                        </div>
+                    </div>
+
+                    <button class="btn btn-primary" @onclick="SaveCustomColors">Save Colors</button>
+                }
+
+                <div class="theme-preview">
+                    <div class="preview-box" style="--primary: @PrimaryColor; --secondary: @SecondaryColor">
+                        <div class="preview-header">Preview</div>
+                        <div class="preview-content">This is how your journal will look</div>
+                        <div class="preview-button">Button</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- Security Settings -->
+            <div class="settings-card">
+                <h2>🔒 Security & Privacy</h2>
+
+                <div class="setting-group">
+                    <div class="setting-row">
+                        <div class="setting-info">
+                            <span class="setting-label">PIN Protection</span>
+                            <span class="setting-description">
+                                @(IsPinEnabled ? "Your journal is protected with a PIN" : "Add a PIN to protect your journal")
+                            </span>
+                        </div>
+                        <span class="setting-status @(IsPinEnabled ? "enabled" : "")">
+                            @(IsPinEnabled ? "Enabled" : "Disabled")
+                        </span>
+                    </div>
+                </div>
+
+                @if (IsPinEnabled)
+                {
+                    <div class="pin-actions">
+                        <button class="btn btn-secondary" @onclick="ShowChangePin">Change PIN</button>
+                        <button class="btn btn-danger" @onclick="ShowRemovePin">Remove PIN</button>
+                    </div>
+
+                    @if (ShowPinChange)
+                    {
+                        <div class="pin-form">
+                            <h3>Change PIN</h3>
+                            <div class="form-group">
+                                <label>Current PIN</label>
+                                <input type="password" @bind="CurrentPin" class="form-input" maxlength="6" />
+                            </div>
+                            <div class="form-group">
+                                <label>New PIN</label>
+                                <input type="password" @bind="NewPin" class="form-input" maxlength="6" />
+                            </div>
+                            <div class="form-group">
+                                <label>Confirm New PIN</label>
+                                <input type="password" @bind="ConfirmPin" class="form-input" maxlength="6" />
+                            </div>
+                            @if (!string.IsNullOrEmpty(PinError))
+                            {
+                                <div class="error-message">@PinError</div>
+                            }
+                            <div class="form-actions">
+                                <button class="btn btn-secondary" @onclick="CancelPinChange">Cancel</button>
+                                <button class="btn btn-primary" @onclick="ChangePin">Change PIN</button>
+                            </div>
+                        </div>
+                    }
+
+                    @if (ShowPinRemove)
+                    {
+                        <div class="pin-form">
+                            <h3>Remove PIN Protection</h3>
+                            <p class="warning-text">⚠️ Your journal will no longer be protected</p>
+                            <div class="form-group">
+                                <label>Enter current PIN to confirm</label>
+                                <input type="password" @bind="CurrentPin" class="form-input" maxlength="6" />
+                            </div>
+                            @if (!string.IsNullOrEmpty(PinError))
+                            {
+                                <div class="error-message">@PinError</div>
+                            }
+                            <div class="form-actions">
+                                <button class="btn btn-secondary" @onclick="CancelPinRemove">Cancel</button>
+                                <button class="btn btn-danger" @onclick="RemovePin">Remove PIN</button>
+                            </div>
+                        </div>
+                    }
+                }
+                else
+                {
+                    <div class="pin-form">
+                        <button class="btn btn-primary" @onclick="ShowSetupPin">Set Up PIN</button>
+
+                        @if (ShowPinSetup)
+                        {
+                            <div class="setup-form">
+                                <div class="form-group">
+                                    <label>New PIN (minimum 4 digits)</label>
+                                    <input type="password" @bind="NewPin" class="form-input" maxlength="6" />
+                                </div>
+                                <div class="form-group">
+                                    <label>Confirm PIN</label>
+                                    <input type="password" @bind="ConfirmPin" class="form-input" maxlength="6" />
+                                </div>
+                                @if (!string.IsNullOrEmpty(PinError))
+                                {
+                                    <div class="error-message">@PinError</div>
+                                }
+                                <div class="form-actions">
+                                    <button class="btn btn-secondary" @onclick="CancelPinSetup">Cancel</button>
+                                    <button class="btn btn-primary" @onclick="SetupPin">Set PIN</button>
+                                </div>
+                            </div>
+                        }
+                    </div>
+                }
+            </div>
+
+            <!-- About -->
+            <div class="settings-card">
+                <h2>ℹ️ About</h2>
+                <div class="about-info">
+                    <p><strong>My Journal</strong></p>
+                    <p>Version 1.0.0</p>
+                    <p>A personal journaling app with mood tracking, rich text editing, and analytics.</p>
+                </div>
+            </div>
+
+            <!-- Logout -->
+            <div class="settings-card">
+                <h2>🚪 Session</h2>
+                <button class="btn btn-secondary" @onclick="Logout">Lock Journal</button>
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    private bool IsLoading { get; set; } = true;
+    private bool IsDarkTheme { get; set; } = false;
+    private bool IsPinEnabled { get; set; } = false;
+
+    private string CurrentTheme { get; set; } = "light";
+    private string PrimaryColor { get; set; } = "#512BD4";
+    private string SecondaryColor { get; set; } = "#DFD8F7";
+
+    private bool ShowPinChange { get; set; } = false;
+    private bool ShowPinRemove { get; set; } = false;
+    private bool ShowPinSetup { get; set; } = false;
+
+    private string CurrentPin { get; set; } = "";
+    private string NewPin { get; set; } = "";
+    private string ConfirmPin { get; set; } = "";
+    private string PinError { get; set; } = "";
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!AuthService.IsAuthenticated)
+        {
+            Navigation.NavigateTo("/");
+            return;
+        }
+
+        try
+        {
+            CurrentTheme = await SettingsService.GetThemeAsync();
+            IsDarkTheme = CurrentTheme == "dark";
+
+            var colors = await SettingsService.GetCustomColorsAsync();
+            PrimaryColor = colors.PrimaryColor;
+            SecondaryColor = colors.SecondaryColor;
+
+            IsPinEnabled = await AuthService.IsPinEnabledAsync();
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Error loading settings: {ex.Message}");
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+
+    private async Task SetTheme(string theme)
+    {
+        CurrentTheme = theme;
+        IsDarkTheme = theme == "dark";
+        await SettingsService.SetThemeAsync(theme);
+    }
+
+    private async Task SaveCustomColors()
+    {
+        await SettingsService.SetCustomColorsAsync(PrimaryColor, SecondaryColor);
+    }
+
+    private void ShowChangePin()
+    {
+        ShowPinChange = true;
+        ShowPinRemove = false;
+        ClearPinFields();
+    }
+
+    private void ShowRemovePin()
+    {
+        ShowPinRemove = true;
+        ShowPinChange = false;
+        ClearPinFields();
+    }
+
+    private void ShowSetupPin()
+    {
+        ShowPinSetup = true;
+        ClearPinFields();
+    }
+
+    private void CancelPinChange()
+    {
+        ShowPinChange = false;
+        ClearPinFields();
+    }
+
+    private void CancelPinRemove()
+    {
+        ShowPinRemove = false;
+        ClearPinFields();
+    }
+
+    private void CancelPinSetup()
+    {
+        ShowPinSetup = false;
+        ClearPinFields();
+    }
+
+    private void ClearPinFields()
+    {
+        CurrentPin = "";
+        NewPin = "";
+        ConfirmPin = "";
+        PinError = "";
+    }
+
+    private async Task ChangePin()
+    {
+        PinError = "";
+
+        if (string.IsNullOrEmpty(NewPin) || NewPin.Length < 4)
+        {
+            PinError = "New PIN must be at least 4 digits.";
+            return;
+        }
+
+        if (NewPin != ConfirmPin)
+        {
+            PinError = "New PINs do not match.";
+            return;
+        }
+
+        try
+        {
+            var result = await AuthService.ChangePinAsync(CurrentPin, NewPin);
+            if (result)
+            {
+                ShowPinChange = false;
+                ClearPinFields();
+            }
+            else
+            {
+                PinError = "Current PIN is incorrect.";
+            }
+        }
+        catch (Exception ex)
+        {
+            PinError = ex.Message;
+        }
+    }
+
+    private async Task RemovePin()
+    {
+        PinError = "";
+
+        try
+        {
+            var result = await AuthService.RemovePinAsync(CurrentPin);
+            if (result)
+            {
+                IsPinEnabled = false;
+                ShowPinRemove = false;
+                ClearPinFields();
+            }
+            else
+            {
+                PinError = "Incorrect PIN.";
+            }
+        }
+        catch (Exception ex)
+        {
+            PinError = ex.Message;
+        }
+    }
+
+    private async Task SetupPin()
+    {
+        PinError = "";
+
+        if (string.IsNullOrEmpty(NewPin) || NewPin.Length < 4)
+        {
+            PinError = "PIN must be at least 4 digits.";
+            return;
+        }
+
+        if (NewPin != ConfirmPin)
+        {
+            PinError = "PINs do not match.";
+            return;
+        }
+
+        try
+        {
+            await AuthService.SetPinAsync(NewPin);
+            IsPinEnabled = true;
+            ShowPinSetup = false;
+            ClearPinFields();
+        }
+        catch (Exception ex)
+        {
+            PinError = ex.Message;
+        }
+    }
+
+    private void Logout()
+    {
+        AuthService.SetAuthenticated(false);
+        Navigation.NavigateTo("/");
+    }
+}
+
+<style>
+    .settings-page {
+        padding: 24px;
+        max-width: 800px;
+        margin: 0 auto;
+    }
+
+    .page-header h1 {
+        margin: 0 0 24px;
+        color: #333;
+    }
+
+    .dark-theme .page-header h1 {
+        color: #e0e0e0;
+    }
+
+    .settings-sections {
+        display: flex;
+        flex-direction: column;
+        gap: 24px;
+    }
+
+    .settings-card {
+        background: #fff;
+        border-radius: 16px;
+        padding: 24px;
+        box-shadow: 0 2px 12px rgba(0,0,0,0.08);
+    }
+
+    .dark-theme .settings-card {
+        background: #1e1e1e;
+        box-shadow: 0 2px 12px rgba(0,0,0,0.2);
+    }
+
+    .settings-card h2 {
+        margin: 0 0 20px;
+        font-size: 18px;
+        color: #333;
+    }
+
+    .dark-theme .settings-card h2 {
+        color: #e0e0e0;
+    }
+
+    .setting-group {
+        margin-bottom: 20px;
+    }
+
+    .setting-group > label {
+        display: block;
+        font-weight: 600;
+        margin-bottom: 8px;
+        color: #333;
+    }
+
+    .dark-theme .setting-group > label {
+        color: #e0e0e0;
+    }
+
+    .theme-options {
+        display: flex;
+        gap: 12px;
+    }
+
+    .theme-option {
+        flex: 1;
+        padding: 20px;
+        border: 2px solid #ddd;
+        border-radius: 12px;
+        background: #f9f9f9;
+        cursor: pointer;
+        text-align: center;
+        transition: all 0.2s;
+    }
+
+    .theme-option:hover {
+        border-color: #512BD4;
+    }
+
+    .theme-option.active {
+        border-color: #512BD4;
+        background: #DFD8F7;
+    }
+
+    .dark-theme .theme-option {
+        background: #2d2d2d;
+        border-color: #444;
+    }
+
+    .dark-theme .theme-option.active {
+        background: #3d3d4d;
+    }
+
+    .theme-icon {
+        display: block;
+        font-size: 32px;
+        margin-bottom: 8px;
+    }
+
+    .theme-name {
+        font-weight: 600;
+        color: #333;
+    }
+
+    .dark-theme .theme-name {
+        color: #e0e0e0;
+    }
+
+    .color-picker-group {
+        display: flex;
+        gap: 12px;
+        align-items: center;
+    }
+
+    .color-picker {
+        width: 50px;
+        height: 50px;
+        border: none;
+        border-radius: 8px;
+        cursor: pointer;
+    }
+
+    .color-text {
+        flex: 1;
+        padding: 12px;
+        border: 1px solid #ddd;
+        border-radius: 8px;
+        font-family: monospace;
+    }
+
+    .dark-theme .color-text {
+        background: #2d2d2d;
+        border-color: #444;
+        color: #e0e0e0;
+    }
+
+    .theme-preview {
+        margin-top: 20px;
+        padding: 16px;
+        background: #f0f0f0;
+        border-radius: 12px;
+    }
+
+    .dark-theme .theme-preview {
+        background: #2d2d2d;
+    }
+
+    .preview-box {
+        background: #fff;
+        border-radius: 8px;
+        overflow: hidden;
+    }
+
+    .dark-theme .preview-box {
+        background: #333;
+    }
+
+    .preview-header {
+        padding: 12px;
+        background: var(--primary, #512BD4);
+        color: #fff;
+        font-weight: 600;
+    }
+
+    .preview-content {
+        padding: 16px;
+        color: #333;
+    }
+
+    .dark-theme .preview-content {
+        color: #e0e0e0;
+    }
+
+    .preview-button {
+        margin: 0 16px 16px;
+        padding: 10px 20px;
+        background: var(--primary, #512BD4);
+        color: #fff;
+        border-radius: 6px;
+        display: inline-block;
+    }
+
+    .setting-row {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+    }
+
+    .setting-label {
+        display: block;
+        font-weight: 600;
+        color: #333;
+    }
+
+    .dark-theme .setting-label {
+        color: #e0e0e0;
+    }
+
+    .setting-description {
+        font-size: 13px;
+        color: #888;
+    }
+
+    .setting-status {
+        padding: 6px 14px;
+        border-radius: 20px;
+        font-size: 13px;
+        background: #f0f0f0;
+        color: #888;
+    }
+
+    .setting-status.enabled {
+        background: #d4edda;
+        color: #155724;
+    }
+
+    .dark-theme .setting-status {
+        background: #3d3d3d;
+    }
+
+    .dark-theme .setting-status.enabled {
+        background: #1e4620;
+        color: #a3d9a5;
+    }
+
+    .pin-actions {
+        display: flex;
+        gap: 12px;
+        margin-top: 16px;
+    }
+
+    .pin-form, .setup-form {
+        margin-top: 20px;
+        padding: 20px;
+        background: #f9f9f9;
+        border-radius: 12px;
+    }
+
+    .dark-theme .pin-form, .dark-theme .setup-form {
+        background: #2d2d2d;
+    }
+
+    .pin-form h3 {
+        margin: 0 0 16px;
+        color: #333;
+    }
+
+    .dark-theme .pin-form h3 {
+        color: #e0e0e0;
+    }
+
+    .form-group {
+        margin-bottom: 16px;
+    }
+
+    .form-group label {
+        display: block;
+        margin-bottom: 6px;
+        font-weight: 500;
+        color: #333;
+    }
+
+    .dark-theme .form-group label {
+        color: #e0e0e0;
+    }
+
+    .form-input {
+        width: 100%;
+        padding: 12px;
+        border: 1px solid #ddd;
+        border-radius: 8px;
+        font-size: 16px;
+    }
+
+    .form-input:focus {
+        outline: none;
+        border-color: #512BD4;
+    }
+
+    .dark-theme .form-input {
+        background: #1e1e1e;
+        border-color: #444;
+        color: #e0e0e0;
+    }
+
+    .form-actions {
+        display: flex;
+        gap: 12px;
+        margin-top: 16px;
+    }
+
+    .warning-text {
+        color: #e67e22;
+        margin-bottom: 16px;
+    }
+
+    .error-message {
+        background: #ffeaea;
+        color: #e74c3c;
+        padding: 10px;
+        border-radius: 6px;
+        margin-bottom: 12px;
+        font-size: 14px;
+    }
+
+    .dark-theme .error-message {
+        background: #3d2525;
+    }
+
+    .about-info {
+        color: #666;
+        line-height: 1.8;
+    }
+
+    .dark-theme .about-info {
+        color: #aaa;
+    }
+
+    .btn {
+        padding: 12px 24px;
+        border: none;
+        border-radius: 8px;
+        font-size: 14px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: all 0.2s;
+    }
+
+    .btn-primary {
+        background: #512BD4;
+        color: #fff;
+    }
+
+    .btn-secondary {
+        background: #f0f0f0;
+        color: #333;
+    }
+
+    .dark-theme .btn-secondary {
+        background: #3d3d3d;
+        color: #e0e0e0;
+    }
+
+    .btn-danger {
+        background: #e74c3c;
+        color: #fff;
+    }
+
+    .loading {
+        text-align: center;
+        padding: 60px;
+    }
+
+    .spinner {
+        width: 40px;
+        height: 40px;
+        border: 4px solid #f3f3f3;
+        border-top: 4px solid #512BD4;
+        border-radius: 50%;
+        margin: 0 auto 16px;
+        animation: spin 1s linear infinite;
+    }
+
+    @@keyframes spin {
+        0% { transform: rotate(0deg); }
+        100% { transform: rotate(360deg); }
+    }
+</style>

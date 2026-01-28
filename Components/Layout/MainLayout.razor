@@ -1,0 +1,46 @@
+﻿@inherits LayoutComponentBase
+@inject NavigationManager Navigation
+@inject IAuthService AuthService
+
+@{
+    var currentUri = Navigation.ToBaseRelativePath(Navigation.Uri);
+    var isLockPage = string.IsNullOrEmpty(currentUri) || currentUri == "/";
+    var showNav = AuthService.IsAuthenticated && !isLockPage;
+}
+
+@if (showNav)
+{
+    <div class="min-h-screen flex flex-col md:flex-row bg-white">
+
+        <!-- Sidebar / Bottom Nav -->
+        <aside class="
+            md:w-64 md:min-h-screen
+            fixed md:static bottom-0 left-0 w-full
+            z-50
+            bg-black
+        ">
+            <NavMenu />
+        </aside>
+
+        <!-- Main Content -->
+        <main class="
+            flex-1
+            min-h-screen
+            overflow-y-auto
+            p-6
+            pb-24 md:pb-6
+            bg-white
+            text-black
+        ">
+            @Body
+        </main>
+
+    </div>
+}
+else
+{
+    <!-- Full-page (Lock / Login / Public pages) -->
+    <div class="min-h-screen bg-white text-black">
+        @Body
+    </div>
+}

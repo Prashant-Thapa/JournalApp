@@ -1,0 +1,272 @@
+@*
+    Calendar Component
+    For navigating journal entries by date
+*@
+
+<div class="calendar-component @(IsDarkTheme ? "dark-theme" : "")">
+    <div class="calendar-header">
+        <button type="button" class="nav-btn" @onclick="PreviousMonth">‹</button>
+        <span class="current-month">@CurrentDate.ToString("MMMM yyyy")</span>
+        <button type="button" class="nav-btn" @onclick="NextMonth">›</button>
+    </div>
+
+    <div class="calendar-weekdays">
+        @foreach (var day in new[] { "Sun", "Mon", "Tue", "Wed", "Thu", "Fri", "Sat" })
+        {
+            <div class="weekday">@day</div>
+        }
+    </div>
+
+    <div class="calendar-grid">
+        @foreach (var day in CalendarDays)
+        {
+            var hasEntry = EntryDates.Contains(day.Date);
+            var isToday = day.Date == DateTime.Today;
+            var isCurrentMonth = day.Month == CurrentDate.Month;
+            var isSelected = day.Date == SelectedDate?.Date;
+
+            <button type="button" 
+                    class="calendar-day @(isCurrentMonth ? "" : "other-month") @(hasEntry ? "has-entry" : "") @(isToday ? "today" : "") @(isSelected ? "selected" : "")"
+                    @onclick="() => SelectDate(day)"
+                    disabled="@(!isCurrentMonth)">
+                <span class="day-number">@day.Day</span>
+                @if (hasEntry)
+                {
+                    <span class="entry-indicator"></span>
+                }
+            </button>
+        }
+    </div>
+
+    <div class="calendar-footer">
+        <button type="button" class="today-btn" @onclick="GoToToday">Today</button>
+        @if (SelectedDate.HasValue)
+        {
+            <span class="selected-date">Selected: @SelectedDate.Value.ToString("MMM dd, yyyy")</span>
+        }
+    </div>
+</div>
+
+@code {
+    [Parameter] public DateTime? SelectedDate { get; set; }
+    [Parameter] public EventCallback<DateTime?> SelectedDateChanged { get; set; }
+    [Parameter] public List<DateTime> EntryDates { get; set; } = new();
+    [Parameter] public EventCallback<(int Year, int Month)> OnMonthChanged { get; set; }
+    [Parameter] public bool IsDarkTheme { get; set; } = false;
+
+    private DateTime CurrentDate { get; set; } = DateTime.Today;
+    private List<DateTime> CalendarDays { get; set; } = new();
+
+    protected override void OnInitialized()
+    {
+        GenerateCalendarDays();
+    }
+
+    protected override async Task OnParametersSetAsync()
+    {
+        if (SelectedDate.HasValue && 
+            (SelectedDate.Value.Month != CurrentDate.Month || SelectedDate.Value.Year != CurrentDate.Year))
+        {
+            CurrentDate = new DateTime(SelectedDate.Value.Year, SelectedDate.Value.Month, 1);
+            GenerateCalendarDays();
+            await OnMonthChanged.InvokeAsync((CurrentDate.Year, CurrentDate.Month));
+        }
+    }
+
+    private void GenerateCalendarDays()
+    {
+        CalendarDays.Clear();
+
+        var firstDayOfMonth = new DateTime(CurrentDate.Year, CurrentDate.Month, 1);
+        var lastDayOfMonth = firstDayOfMonth.AddMonths(1).AddDays(-1);
+
+        // Add days from previous month to fill the first week
+        var startDay = firstDayOfMonth.AddDays(-(int)firstDayOfMonth.DayOfWeek);
+
+        // Generate 42 days (6 weeks)
+        for (int i = 0; i < 42; i++)
+        {
+            CalendarDays.Add(startDay.AddDays(i));
+        }
+    }
+
+    private async Task PreviousMonth()
+    {
+        CurrentDate = CurrentDate.AddMonths(-1);
+        GenerateCalendarDays();
+        await OnMonthChanged.InvokeAsync((CurrentDate.Year, CurrentDate.Month));
+    }
+
+    private async Task NextMonth()
+    {
+        CurrentDate = CurrentDate.AddMonths(1);
+        GenerateCalendarDays();
+        await OnMonthChanged.InvokeAsync((CurrentDate.Year, CurrentDate.Month));
+    }
+
+    private async Task SelectDate(DateTime date)
+    {
+        if (date.Month == CurrentDate.Month)
+        {
+            SelectedDate = date;
+            await SelectedDateChanged.InvokeAsync(date);
+        }
+    }
+
+    private async Task GoToToday()
+    {
+        CurrentDate = DateTime.Today;
+        GenerateCalendarDays();
+        SelectedDate = DateTime.Today;
+        await SelectedDateChanged.InvokeAsync(DateTime.Today);
+        await OnMonthChanged.InvokeAsync((CurrentDate.Year, CurrentDate.Month));
+    }
+}
+
+<style>
+    .calendar-component {
+        background: #fff;
+        border-radius: 8px;
+        padding: 16px;
+    }
+
+    .calendar-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 16px;
+    }
+
+    .nav-btn {
+        background: #f3f4f6;
+        border: 1px solid #d1d5db;
+        border-radius: 8px;
+        width: 36px;
+        height: 36px;
+        font-size: 20px;
+        cursor: pointer;
+        color: #000;
+        transition: all 0.2s;
+    }
+
+    .nav-btn:hover {
+        background: #e5e7eb;
+        border-color: #000;
+    }
+
+    .current-month {
+        font-weight: 600;
+        font-size: 18px;
+        color: #000;
+    }
+
+    .calendar-weekdays {
+        display: grid;
+        grid-template-columns: repeat(7, 1fr);
+        gap: 4px;
+        margin-bottom: 8px;
+    }
+
+    .weekday {
+        text-align: center;
+        font-weight: 600;
+        font-size: 12px;
+        color: #6b7280;
+        padding: 8px 0;
+    }
+
+    .calendar-grid {
+        display: grid;
+        grid-template-columns: repeat(7, 1fr);
+        gap: 4px;
+    }
+
+    .calendar-day {
+        position: relative;
+        aspect-ratio: 1;
+        display: flex;
+        flex-direction: column;
+        align-items: center;
+        justify-content: center;
+        border: none;
+        border-radius: 8px;
+        background: #f9fafb;
+        cursor: pointer;
+        transition: all 0.2s;
+        color: #000;
+    }
+
+    .calendar-day:hover:not(:disabled) {
+        background: #e5e7eb;
+    }
+
+    .calendar-day.other-month {
+        opacity: 0.3;
+        cursor: default;
+    }
+
+    .calendar-day.today {
+        border: 2px solid #000;
+        font-weight: bold;
+    }
+
+    .calendar-day.selected {
+        background: #000;
+        color: #fff;
+    }
+
+    .calendar-day.has-entry {
+        background: #d1d5db;
+    }
+
+    .calendar-day.has-entry.selected {
+        background: #000;
+        color: #fff;
+    }
+
+    .day-number {
+        font-size: 14px;
+        font-weight: 500;
+    }
+
+    .entry-indicator {
+        position: absolute;
+        bottom: 4px;
+        width: 6px;
+        height: 6px;
+        border-radius: 50%;
+        background: #000;
+    }
+
+    .calendar-day.selected .entry-indicator {
+        background: #fff;
+    }
+
+    .calendar-footer {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-top: 16px;
+        padding-top: 16px;
+        border-top: 1px solid #e5e7eb;
+    }
+
+    .today-btn {
+        padding: 8px 16px;
+        background: #000;
+        color: #fff;
+        border: none;
+        border-radius: 6px;
+        cursor: pointer;
+        font-weight: 500;
+    }
+
+    .today-btn:hover {
+        background: #374151;
+    }
+
+    .selected-date {
+        color: #6b7280;
+        font-size: 14px;
+    }
+</style>

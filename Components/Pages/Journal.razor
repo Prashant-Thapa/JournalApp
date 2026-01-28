@@ -1,0 +1,684 @@
+@page "/journal"
+@inject IJournalService JournalService
+@inject IMoodService MoodService
+@inject ITagService TagService
+@inject IStreakService StreakService
+@inject ISettingsService SettingsService
+@inject IAuthService AuthService
+@inject NavigationManager Navigation
+
+<div class="journal-page @(IsDarkTheme ? "dark-theme" : "")">
+    <div class="page-header">
+        <h1>📔 My Journal</h1>
+        <div class="header-actions">
+            <button class="btn btn-primary" @onclick="CreateNewEntry">
+                + New Entry
+            </button>
+        </div>
+    </div>
+
+    @if (IsLoading)
+    {
+        <div class="loading">
+            <div class="spinner"></div>
+            <p>Loading entries...</p>
+        </div>
+    }
+    else
+    {
+        <div class="streak-banner">
+            <div class="streak-item">
+                <span class="streak-value">🔥 @StreakInfo.CurrentStreak</span>
+                <span class="streak-label">Current Streak</span>
+            </div>
+            <div class="streak-item">
+                <span class="streak-value">🏆 @StreakInfo.LongestStreak</span>
+                <span class="streak-label">Longest Streak</span>
+            </div>
+            <div class="streak-item">
+                <span class="streak-value">📝 @StreakInfo.TotalEntries</span>
+                <span class="streak-label">Total Entries</span>
+            </div>
+        </div>
+
+        <div class="search-filter-section">
+            <div class="search-box">
+                <input type="text" 
+                       @bind="SearchTerm" 
+                       @bind:event="oninput"
+                       @onkeydown="HandleSearchKeyDown"
+                       placeholder="🔍 Search entries..." 
+                       class="search-input" />
+                <button class="search-btn" @onclick="SearchEntries">Search</button>
+            </div>
+
+            <div class="filter-toggles">
+                <button class="filter-btn @(ShowFilters ? "active" : "")" @onclick="ToggleFilters">
+                    🎛️ Filters @(HasActiveFilters ? $"({ActiveFilterCount})" : "")
+                </button>
+            </div>
+        </div>
+
+        @if (ShowFilters)
+        {
+            <div class="filters-panel">
+                <div class="filter-group">
+                    <label>Date Range</label>
+                    <div class="date-range">
+                        <input type="date" @bind="FilterStartDate" class="date-input" />
+                        <span>to</span>
+                        <input type="date" @bind="FilterEndDate" class="date-input" />
+                    </div>
+                </div>
+
+                <div class="filter-group">
+                    <label>Moods</label>
+                    <div class="mood-chips">
+                        @foreach (var mood in Moods)
+                        {
+                            <button class="mood-chip @(FilterMoodIds.Contains(mood.Id) ? "selected" : "")"
+                                    style="--mood-color: @mood.Color"
+                                    @onclick="() => ToggleMoodFilter(mood.Id)">
+                                @mood.Emoji @mood.Name
+                            </button>
+                        }
+                    </div>
+                </div>
+
+                <div class="filter-group">
+                    <label>Tags</label>
+                    <div class="tag-chips">
+                        @foreach (var tag in Tags)
+                        {
+                            <button class="tag-chip @(FilterTagIds.Contains(tag.Id) ? "selected" : "")"
+                                    style="--tag-color: @tag.Color"
+                                    @onclick="() => ToggleTagFilter(tag.Id)">
+                                @tag.Name
+                            </button>
+                        }
+                    </div>
+                </div>
+
+                <div class="filter-actions">
+                    <button class="btn btn-secondary" @onclick="ClearFilters">Clear Filters</button>
+                    <button class="btn btn-primary" @onclick="ApplyFilters">Apply Filters</button>
+                </div>
+            </div>
+        }
+
+        @if (!Entries.Any())
+        {
+            <div class="empty-state">
+                <span class="empty-icon">📖</span>
+                <h2>No entries yet</h2>
+                <p>Start your journaling journey by creating your first entry!</p>
+                <button class="btn btn-primary" @onclick="CreateNewEntry">Create First Entry</button>
+            </div>
+        }
+        else
+        {
+            <div class="entries-list">
+                @foreach (var entry in Entries)
+                {
+                    <div class="entry-card" @onclick="() => ViewEntry(entry.Id)">
+                        <div class="entry-header">
+                            <span class="entry-date">@entry.EntryDate.ToString("dddd, MMMM dd, yyyy")</span>
+                            <span class="entry-mood" style="background-color: @entry.PrimaryMood?.Color">
+                                @entry.PrimaryMood?.Emoji
+                            </span>
+                        </div>
+                        <h3 class="entry-title">@entry.Title</h3>
+                        <p class="entry-preview">@GetPreview(entry.Content)</p>
+                        <div class="entry-footer">
+                            <div class="entry-tags">
+                                @foreach (var tag in entry.JournalEntryTags.Take(3))
+                                {
+                                    <span class="entry-tag" style="background-color: @tag.Tag?.Color">
+                                        @tag.Tag?.Name
+                                    </span>
+                                }
+                                @if (entry.JournalEntryTags.Count > 3)
+                                {
+                                    <span class="entry-tag more">+@(entry.JournalEntryTags.Count - 3)</span>
+                                }
+                            </div>
+                            <span class="entry-word-count">@entry.WordCount words</span>
+                        </div>
+                    </div>
+                }
+            </div>
+
+            <Pagination CurrentPage="CurrentPage" 
+                        TotalItems="TotalEntries" 
+                        PageSize="PageSize" 
+                        OnPageChanged="LoadPage"
+                        IsDarkTheme="IsDarkTheme" />
+        }
+    }
+</div>
+
+@code {
+    private List<JournalEntry> Entries { get; set; } = new();
+    private List<Mood> Moods { get; set; } = new();
+    private List<Tag> Tags { get; set; } = new();
+    private StreakInfo StreakInfo { get; set; } = new();
+
+    private bool IsLoading { get; set; } = true;
+    private bool IsDarkTheme { get; set; } = false;
+    private bool ShowFilters { get; set; } = false;
+
+    private string SearchTerm { get; set; } = "";
+    private DateTime? FilterStartDate { get; set; }
+    private DateTime? FilterEndDate { get; set; }
+    private List<int> FilterMoodIds { get; set; } = new();
+    private List<int> FilterTagIds { get; set; } = new();
+
+    private int CurrentPage { get; set; } = 1;
+    private int PageSize { get; set; } = 10;
+    private int TotalEntries { get; set; }
+
+    private bool HasActiveFilters => FilterStartDate.HasValue || FilterEndDate.HasValue || 
+                                     FilterMoodIds.Any() || FilterTagIds.Any();
+    private int ActiveFilterCount => (FilterStartDate.HasValue ? 1 : 0) + 
+                                     (FilterEndDate.HasValue ? 1 : 0) + 
+                                     FilterMoodIds.Count + FilterTagIds.Count;
+
+    protected override async Task OnInitializedAsync()
+    {
+        // Check authentication
+        if (!AuthService.IsAuthenticated)
+        {
+            Navigation.NavigateTo("/");
+            return;
+        }
+
+        try
+        {
+            // Load theme
+            var theme = await SettingsService.GetThemeAsync();
+            IsDarkTheme = theme == "dark";
+
+            // Load moods and tags for filters
+            Moods = await MoodService.GetAllMoodsAsync();
+            Tags = await TagService.GetAllTagsAsync();
+
+            // Load streak info
+            StreakInfo = await StreakService.GetStreakInfoAsync();
+
+            // Load initial entries
+            await LoadEntries();
+        }
+        catch (Exception ex)
+        {
+            System.Diagnostics.Debug.WriteLine($"Error loading journal: {ex.Message}");
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+
+    private async Task LoadEntries()
+    {
+        var result = await JournalService.GetPaginatedEntriesAsync(CurrentPage, PageSize);
+        Entries = result.Entries;
+        TotalEntries = result.TotalCount;
+    }
+
+    private async Task LoadPage(int page)
+    {
+        CurrentPage = page;
+        await LoadEntries();
+    }
+
+    private void CreateNewEntry()
+    {
+        Navigation.NavigateTo("/entry/new");
+    }
+
+    private void ViewEntry(int entryId)
+    {
+        Navigation.NavigateTo($"/entry/{entryId}");
+    }
+
+    private async Task SearchEntries()
+    {
+        if (string.IsNullOrWhiteSpace(SearchTerm))
+        {
+            await LoadEntries();
+        }
+        else
+        {
+            Entries = await JournalService.SearchEntriesAsync(SearchTerm);
+            TotalEntries = Entries.Count;
+            CurrentPage = 1;
+        }
+    }
+
+    private async Task HandleSearchKeyDown(KeyboardEventArgs e)
+    {
+        if (e.Key == "Enter")
+        {
+            await SearchEntries();
+        }
+    }
+
+    private void ToggleFilters()
+    {
+        ShowFilters = !ShowFilters;
+    }
+
+    private void ToggleMoodFilter(int moodId)
+    {
+        if (FilterMoodIds.Contains(moodId))
+        {
+            FilterMoodIds.Remove(moodId);
+        }
+        else
+        {
+            FilterMoodIds.Add(moodId);
+        }
+    }
+
+    private void ToggleTagFilter(int tagId)
+    {
+        if (FilterTagIds.Contains(tagId))
+        {
+            FilterTagIds.Remove(tagId);
+        }
+        else
+        {
+            FilterTagIds.Add(tagId);
+        }
+    }
+
+    private async Task ApplyFilters()
+    {
+        Entries = await JournalService.FilterEntriesAsync(
+            FilterStartDate,
+            FilterEndDate,
+            FilterMoodIds.Any() ? FilterMoodIds : null,
+            FilterTagIds.Any() ? FilterTagIds : null
+        );
+        TotalEntries = Entries.Count;
+        CurrentPage = 1;
+        ShowFilters = false;
+    }
+
+    private async Task ClearFilters()
+    {
+        FilterStartDate = null;
+        FilterEndDate = null;
+        FilterMoodIds.Clear();
+        FilterTagIds.Clear();
+        SearchTerm = "";
+        await LoadEntries();
+    }
+
+    private static string GetPreview(string content)
+    {
+        if (string.IsNullOrEmpty(content)) return "";
+        
+        // Strip markdown and limit length
+        var plain = System.Text.RegularExpressions.Regex.Replace(content, @"[#*_\[\]()>`~\-]", "");
+        return plain.Length > 150 ? plain.Substring(0, 150) + "..." : plain;
+    }
+}
+
+<style>
+    .journal-page {
+        padding: 24px;
+        max-width: 1000px;
+        margin: 0 auto;
+    }
+
+    .page-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 24px;
+    }
+
+    .page-header h1 {
+        margin: 0;
+        color: #333;
+    }
+
+    .dark-theme .page-header h1 {
+        color: #e0e0e0;
+    }
+
+    .btn {
+        padding: 12px 24px;
+        border: none;
+        border-radius: 8px;
+        font-size: 14px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: all 0.2s;
+    }
+
+    .btn-primary {
+        background: #512BD4;
+        color: #fff;
+    }
+
+    .btn-primary:hover {
+        background: #4024a8;
+    }
+
+    .btn-secondary {
+        background: #f0f0f0;
+        color: #333;
+    }
+
+    .dark-theme .btn-secondary {
+        background: #3d3d3d;
+        color: #e0e0e0;
+    }
+
+    .streak-banner {
+        display: flex;
+        justify-content: space-around;
+        padding: 20px;
+        background: linear-gradient(135deg, #667eea 0%, #764ba2 100%);
+        border-radius: 12px;
+        margin-bottom: 24px;
+        color: #fff;
+    }
+
+    .streak-item {
+        text-align: center;
+    }
+
+    .streak-value {
+        display: block;
+        font-size: 24px;
+        font-weight: 700;
+    }
+
+    .streak-label {
+        font-size: 12px;
+        opacity: 0.9;
+    }
+
+    .search-filter-section {
+        display: flex;
+        gap: 12px;
+        margin-bottom: 20px;
+        flex-wrap: wrap;
+    }
+
+    .search-box {
+        flex: 1;
+        display: flex;
+        min-width: 250px;
+    }
+
+    .search-input {
+        flex: 1;
+        padding: 12px 16px;
+        border: 1px solid #ddd;
+        border-radius: 8px 0 0 8px;
+        font-size: 14px;
+    }
+
+    .search-input:focus {
+        outline: none;
+        border-color: #512BD4;
+    }
+
+    .dark-theme .search-input {
+        background: #2d2d2d;
+        border-color: #444;
+        color: #e0e0e0;
+    }
+
+    .search-btn {
+        padding: 12px 20px;
+        background: #512BD4;
+        color: #fff;
+        border: none;
+        border-radius: 0 8px 8px 0;
+        cursor: pointer;
+    }
+
+    .filter-btn {
+        padding: 12px 20px;
+        background: #f5f5f5;
+        border: 1px solid #ddd;
+        border-radius: 8px;
+        cursor: pointer;
+    }
+
+    .filter-btn.active {
+        background: #512BD4;
+        color: #fff;
+        border-color: #512BD4;
+    }
+
+    .dark-theme .filter-btn {
+        background: #2d2d2d;
+        border-color: #444;
+        color: #e0e0e0;
+    }
+
+    .filters-panel {
+        background: #f9f9f9;
+        border-radius: 12px;
+        padding: 20px;
+        margin-bottom: 20px;
+    }
+
+    .dark-theme .filters-panel {
+        background: #1e1e1e;
+    }
+
+    .filter-group {
+        margin-bottom: 16px;
+    }
+
+    .filter-group label {
+        display: block;
+        font-weight: 600;
+        margin-bottom: 8px;
+        color: #333;
+    }
+
+    .dark-theme .filter-group label {
+        color: #e0e0e0;
+    }
+
+    .date-range {
+        display: flex;
+        align-items: center;
+        gap: 12px;
+    }
+
+    .date-input {
+        padding: 10px;
+        border: 1px solid #ddd;
+        border-radius: 6px;
+    }
+
+    .dark-theme .date-input {
+        background: #2d2d2d;
+        border-color: #444;
+        color: #e0e0e0;
+    }
+
+    .mood-chips, .tag-chips {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+    }
+
+    .mood-chip, .tag-chip {
+        padding: 6px 14px;
+        border: 2px solid transparent;
+        border-radius: 20px;
+        background: #fff;
+        cursor: pointer;
+        font-size: 13px;
+        transition: all 0.2s;
+    }
+
+    .mood-chip:hover, .tag-chip:hover {
+        border-color: var(--mood-color, var(--tag-color));
+    }
+
+    .mood-chip.selected {
+        background: var(--mood-color);
+        color: #fff;
+    }
+
+    .tag-chip.selected {
+        background: var(--tag-color);
+        color: #fff;
+    }
+
+    .dark-theme .mood-chip, .dark-theme .tag-chip {
+        background: #2d2d2d;
+        color: #e0e0e0;
+    }
+
+    .filter-actions {
+        display: flex;
+        gap: 12px;
+        justify-content: flex-end;
+        margin-top: 16px;
+        padding-top: 16px;
+        border-top: 1px solid #eee;
+    }
+
+    .dark-theme .filter-actions {
+        border-color: #444;
+    }
+
+    .empty-state {
+        text-align: center;
+        padding: 60px 20px;
+        color: #666;
+    }
+
+    .dark-theme .empty-state {
+        color: #aaa;
+    }
+
+    .empty-icon {
+        font-size: 64px;
+        display: block;
+        margin-bottom: 16px;
+    }
+
+    .entries-list {
+        display: flex;
+        flex-direction: column;
+        gap: 16px;
+    }
+
+    .entry-card {
+        background: #fff;
+        border-radius: 12px;
+        padding: 20px;
+        box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+        cursor: pointer;
+        transition: all 0.2s;
+    }
+
+    .entry-card:hover {
+        transform: translateY(-2px);
+        box-shadow: 0 4px 16px rgba(0,0,0,0.12);
+    }
+
+    .dark-theme .entry-card {
+        background: #1e1e1e;
+        box-shadow: 0 2px 8px rgba(0,0,0,0.2);
+    }
+
+    .entry-header {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+        margin-bottom: 8px;
+    }
+
+    .entry-date {
+        color: #888;
+        font-size: 13px;
+    }
+
+    .entry-mood {
+        padding: 4px 10px;
+        border-radius: 12px;
+        font-size: 16px;
+    }
+
+    .entry-title {
+        margin: 0 0 8px;
+        color: #333;
+        font-size: 18px;
+    }
+
+    .dark-theme .entry-title {
+        color: #e0e0e0;
+    }
+
+    .entry-preview {
+        color: #666;
+        font-size: 14px;
+        line-height: 1.5;
+        margin-bottom: 12px;
+    }
+
+    .dark-theme .entry-preview {
+        color: #aaa;
+    }
+
+    .entry-footer {
+        display: flex;
+        justify-content: space-between;
+        align-items: center;
+    }
+
+    .entry-tags {
+        display: flex;
+        gap: 6px;
+    }
+
+    .entry-tag {
+        padding: 4px 10px;
+        border-radius: 12px;
+        font-size: 11px;
+        color: #fff;
+    }
+
+    .entry-tag.more {
+        background: #888;
+    }
+
+    .entry-word-count {
+        color: #999;
+        font-size: 12px;
+    }
+
+    .loading {
+        text-align: center;
+        padding: 60px;
+    }
+
+    .spinner {
+        width: 40px;
+        height: 40px;
+        border: 4px solid #f3f3f3;
+        border-top: 4px solid #512BD4;
+        border-radius: 50%;
+        margin: 0 auto 16px;
+        animation: spin 1s linear infinite;
+    }
+
+    @@keyframes spin {
+        0% { transform: rotate(0deg); }
+        100% { transform: rotate(360deg); }
+    }
+</style>

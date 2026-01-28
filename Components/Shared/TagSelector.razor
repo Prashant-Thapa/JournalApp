@@ -1,0 +1,306 @@
+@*
+    Tag Selector Component
+    Allows selecting multiple tags and creating new custom tags
+*@
+
+<div class="tag-selector @(IsDarkTheme ? "dark-theme" : "")">
+    <label class="tag-label">Tags</label>
+    
+    <div class="tag-grid">
+        @foreach (var tag in Tags)
+        {
+            var isSelected = SelectedTagIds.Contains(tag.Id);
+            <button type="button" 
+                    class="tag-item @(isSelected ? "selected" : "")"
+                    style="--tag-color: @tag.Color"
+                    @onclick="() => ToggleTag(tag.Id)">
+                <span class="tag-name">@tag.Name</span>
+                @if (isSelected)
+                {
+                    <span class="tag-check">✓</span>
+                }
+            </button>
+        }
+    </div>
+
+    <div class="new-tag-section">
+        <div class="new-tag-input-group">
+            <input type="text" 
+                   @bind="NewTagName" 
+                   @bind:event="oninput"
+                   placeholder="Create new tag..."
+                   class="new-tag-input" />
+            <input type="color" 
+                   @bind="NewTagColor" 
+                   class="new-tag-color" 
+                   title="Tag color" />
+            <button type="button" 
+                    class="new-tag-btn"
+                    @onclick="CreateNewTag"
+                    disabled="@(string.IsNullOrWhiteSpace(NewTagName))">
+                + Add
+            </button>
+        </div>
+        @if (!string.IsNullOrEmpty(ErrorMessage))
+        {
+            <div class="error-message">@ErrorMessage</div>
+        }
+    </div>
+
+    @if (SelectedTagIds.Count > 0)
+    {
+        <div class="selected-tags">
+            <span class="selected-label">Selected tags: </span>
+            @foreach (var tagId in SelectedTagIds)
+            {
+                var tag = Tags.FirstOrDefault(t => t.Id == tagId);
+                if (tag != null)
+                {
+                    <span class="selected-tag" style="background-color: @tag.Color">
+                        @tag.Name
+                        <button type="button" class="remove-tag" @onclick="() => ToggleTag(tag.Id)">×</button>
+                    </span>
+                }
+            }
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public List<Tag> Tags { get; set; } = new();
+    [Parameter] public List<int> SelectedTagIds { get; set; } = new();
+    [Parameter] public EventCallback<List<int>> SelectedTagIdsChanged { get; set; }
+    [Parameter] public EventCallback<Tag> OnTagCreated { get; set; }
+    [Parameter] public bool IsDarkTheme { get; set; } = false;
+
+    private string NewTagName { get; set; } = "";
+    private string NewTagColor { get; set; } = "#6c757d";
+    private string ErrorMessage { get; set; } = "";
+
+    private async Task ToggleTag(int tagId)
+    {
+        if (SelectedTagIds.Contains(tagId))
+        {
+            SelectedTagIds.Remove(tagId);
+        }
+        else
+        {
+            SelectedTagIds.Add(tagId);
+        }
+        await SelectedTagIdsChanged.InvokeAsync(new List<int>(SelectedTagIds));
+    }
+
+    private async Task CreateNewTag()
+    {
+        ErrorMessage = "";
+
+        if (string.IsNullOrWhiteSpace(NewTagName))
+        {
+            ErrorMessage = "Please enter a tag name.";
+            return;
+        }
+
+        if (Tags.Any(t => t.Name.Equals(NewTagName, StringComparison.OrdinalIgnoreCase)))
+        {
+            ErrorMessage = "A tag with this name already exists.";
+            return;
+        }
+
+        var newTag = new Tag
+        {
+            Name = NewTagName.Trim(),
+            Color = NewTagColor,
+            IsPrebuilt = false
+        };
+
+        await OnTagCreated.InvokeAsync(newTag);
+
+        NewTagName = "";
+        NewTagColor = "#6c757d";
+    }
+}
+
+<style>
+    .tag-selector {
+        padding: 16px 0;
+    }
+
+    .tag-label {
+        display: block;
+        font-weight: 600;
+        margin-bottom: 12px;
+        color: #333;
+    }
+
+    .dark-theme .tag-label {
+        color: #e0e0e0;
+    }
+
+    .tag-grid {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 8px;
+        margin-bottom: 16px;
+    }
+
+    .tag-item {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 8px 14px;
+        border: 2px solid #ddd;
+        border-radius: 20px;
+        background: #fff;
+        cursor: pointer;
+        font-size: 14px;
+        transition: all 0.2s;
+    }
+
+    .tag-item:hover {
+        border-color: var(--tag-color);
+        transform: translateY(-1px);
+    }
+
+    .tag-item.selected {
+        background: var(--tag-color);
+        border-color: var(--tag-color);
+        color: #fff;
+    }
+
+    .dark-theme .tag-item {
+        background: #2d2d2d;
+        border-color: #444;
+        color: #e0e0e0;
+    }
+
+    .dark-theme .tag-item.selected {
+        background: var(--tag-color);
+    }
+
+    .tag-check {
+        font-weight: bold;
+    }
+
+    .new-tag-section {
+        margin-top: 16px;
+        padding-top: 16px;
+        border-top: 1px solid #eee;
+    }
+
+    .dark-theme .new-tag-section {
+        border-color: #444;
+    }
+
+    .new-tag-input-group {
+        display: flex;
+        gap: 8px;
+        align-items: center;
+    }
+
+    .new-tag-input {
+        flex: 1;
+        padding: 10px 14px;
+        border: 1px solid #ddd;
+        border-radius: 8px;
+        font-size: 14px;
+    }
+
+    .new-tag-input:focus {
+        outline: none;
+        border-color: #512BD4;
+    }
+
+    .dark-theme .new-tag-input {
+        background: #2d2d2d;
+        border-color: #444;
+        color: #e0e0e0;
+    }
+
+    .new-tag-color {
+        width: 40px;
+        height: 40px;
+        border: 1px solid #ddd;
+        border-radius: 8px;
+        cursor: pointer;
+        padding: 2px;
+    }
+
+    .new-tag-btn {
+        padding: 10px 20px;
+        background: #512BD4;
+        color: #fff;
+        border: none;
+        border-radius: 8px;
+        cursor: pointer;
+        font-weight: 500;
+        transition: background 0.2s;
+    }
+
+    .new-tag-btn:hover:not(:disabled) {
+        background: #4024a8;
+    }
+
+    .new-tag-btn:disabled {
+        background: #999;
+        cursor: not-allowed;
+    }
+
+    .error-message {
+        color: #e74c3c;
+        font-size: 13px;
+        margin-top: 8px;
+    }
+
+    .selected-tags {
+        display: flex;
+        flex-wrap: wrap;
+        align-items: center;
+        gap: 8px;
+        margin-top: 16px;
+        padding: 12px;
+        background: #f9f9f9;
+        border-radius: 8px;
+    }
+
+    .dark-theme .selected-tags {
+        background: #2d2d2d;
+    }
+
+    .selected-label {
+        font-weight: 500;
+        color: #666;
+    }
+
+    .dark-theme .selected-label {
+        color: #aaa;
+    }
+
+    .selected-tag {
+        display: inline-flex;
+        align-items: center;
+        gap: 6px;
+        padding: 4px 10px;
+        border-radius: 16px;
+        font-size: 13px;
+        color: #fff;
+    }
+
+    .remove-tag {
+        background: rgba(255,255,255,0.3);
+        border: none;
+        border-radius: 50%;
+        width: 16px;
+        height: 16px;
+        font-size: 12px;
+        line-height: 1;
+        cursor: pointer;
+        color: #fff;
+        display: flex;
+        align-items: center;
+        justify-content: center;
+    }
+
+    .remove-tag:hover {
+        background: rgba(255,255,255,0.5);
+    }
+</style>

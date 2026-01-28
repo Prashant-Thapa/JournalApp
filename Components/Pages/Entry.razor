@@ -1,0 +1,666 @@
+@page "/entry/new"
+@page "/entry/{EntryId:int}"
+@inject IJournalService JournalService
+@inject IMoodService MoodService
+@inject ITagService TagService
+@inject ISettingsService SettingsService
+@inject IAuthService AuthService
+@inject NavigationManager Navigation
+
+<div class="entry-page @(IsDarkTheme ? "dark-theme" : "")">
+    <div class="page-header">
+        <button class="back-btn" @onclick="GoBack">← Back</button>
+        <h1>@(IsNewEntry ? "New Entry" : (IsEditing ? "Edit Entry" : "View Entry"))</h1>
+        <div class="header-actions">
+            @if (!IsNewEntry && !IsEditing)
+            {
+                <button class="btn btn-secondary" @onclick="StartEditing">✏️ Edit</button>
+                <button class="btn btn-danger" @onclick="DeleteEntry">🗑️ Delete</button>
+            }
+            @if (IsEditing || IsNewEntry)
+            {
+                <button class="btn btn-secondary" @onclick="Cancel">Cancel</button>
+                <button class="btn btn-primary" @onclick="SaveEntry" disabled="@(!CanSave)">
+                    @(IsSaving ? "Saving..." : "💾 Save")
+                </button>
+            }
+        </div>
+    </div>
+
+    @if (IsLoading)
+    {
+        <div class="loading">
+            <div class="spinner"></div>
+            <p>Loading...</p>
+        </div>
+    }
+    else if (ShowDeleteConfirm)
+    {
+        <div class="delete-confirm">
+            <div class="confirm-box">
+                <span class="confirm-icon">⚠️</span>
+                <h2>Delete Entry?</h2>
+                <p>Are you sure you want to delete this entry? This action cannot be undone.</p>
+                <div class="confirm-actions">
+                    <button class="btn btn-secondary" @onclick="CancelDelete">Cancel</button>
+                    <button class="btn btn-danger" @onclick="ConfirmDelete">Delete</button>
+                </div>
+            </div>
+        </div>
+    }
+    else
+    {
+        <div class="entry-form">
+            @if (!string.IsNullOrEmpty(ErrorMessage))
+            {
+                <div class="error-banner">@ErrorMessage</div>
+            }
+
+            @if (!string.IsNullOrEmpty(SuccessMessage))
+            {
+                <div class="success-banner">@SuccessMessage</div>
+            }
+
+            <div class="form-section">
+                <div class="form-group">
+                    <label>Date</label>
+                    @if (IsNewEntry)
+                    {
+                        <input type="date" @bind="EntryDate" class="form-input" max="@DateTime.Today.ToString("yyyy-MM-dd")" />
+                        @if (DateHasEntry)
+                        {
+                            <span class="field-warning">⚠️ An entry already exists for this date. You can only have one entry per day.</span>
+                        }
+                    }
+                    else
+                    {
+                        <span class="date-display">@EntryDate.ToString("dddd, MMMM dd, yyyy")</span>
+                    }
+                </div>
+
+                <div class="form-group">
+                    <label>Title <span class="required">*</span></label>
+                    @if (IsEditing || IsNewEntry)
+                    {
+                        <input type="text" 
+                               @bind="Title" 
+                               @bind:event="oninput"
+                               class="form-input" 
+                               placeholder="Give your entry a title..."
+                               maxlength="200" />
+                    }
+                    else
+                    {
+                        <h2 class="title-display">@Title</h2>
+                    }
+                </div>
+            </div>
+
+            <div class="form-section">
+                <label>Content <span class="required">*</span></label>
+                @if (IsEditing || IsNewEntry)
+                {
+                    <MarkdownEditor @bind-Content="Content" 
+                                    Placeholder="Write about your day, thoughts, feelings..."
+                                    Rows="15"
+                                    IsDarkTheme="IsDarkTheme" />
+                }
+                else
+                {
+                    <div class="content-display">
+                        @((MarkupString)RenderMarkdown(Content ?? ""))
+                    </div>
+                }
+            </div>
+
+            <div class="form-section">
+                <MoodSelector Moods="Moods"
+                              @bind-PrimaryMoodId="PrimaryMoodId"
+                              @bind-SecondaryMood1Id="SecondaryMood1Id"
+                              @bind-SecondaryMood2Id="SecondaryMood2Id"
+                              IsDarkTheme="IsDarkTheme" />
+            </div>
+
+            <div class="form-section">
+                <TagSelector Tags="Tags"
+                             @bind-SelectedTagIds="SelectedTagIds"
+                             OnTagCreated="HandleTagCreated"
+                             IsDarkTheme="IsDarkTheme" />
+            </div>
+
+            @if (!IsNewEntry)
+            {
+                <div class="entry-meta">
+                    <span>Created: @CurrentEntry?.CreatedAt.ToString("MMM dd, yyyy h:mm tt")</span>
+                    @if (CurrentEntry?.UpdatedAt != CurrentEntry?.CreatedAt)
+                    {
+                        <span>Last updated: @CurrentEntry?.UpdatedAt.ToString("MMM dd, yyyy h:mm tt")</span>
+                    }
+                    <span>Word count: @CurrentEntry?.WordCount</span>
+                </div>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    [Parameter] public int? EntryId { get; set; }
+
+    private JournalEntry? CurrentEntry { get; set; }
+    private List<Mood> Moods { get; set; } = new();
+    private List<Tag> Tags { get; set; } = new();
+
+    private bool IsLoading { get; set; } = true;
+    private bool IsSaving { get; set; } = false;
+    private bool IsEditing { get; set; } = false;
+    private bool IsDarkTheme { get; set; } = false;
+    private bool ShowDeleteConfirm { get; set; } = false;
+    private bool DateHasEntry { get; set; } = false;
+
+    private string Title { get; set; } = "";
+    private string Content { get; set; } = "";
+    private DateTime EntryDate { get; set; } = DateTime.Today;
+    private int PrimaryMoodId { get; set; }
+    private int? SecondaryMood1Id { get; set; }
+    private int? SecondaryMood2Id { get; set; }
+    private List<int> SelectedTagIds { get; set; } = new();
+
+    private string ErrorMessage { get; set; } = "";
+    private string SuccessMessage { get; set; } = "";
+
+    private bool IsNewEntry => !EntryId.HasValue;
+    private bool CanSave => !string.IsNullOrWhiteSpace(Title) && 
+                            !string.IsNullOrWhiteSpace(Content) && 
+                            PrimaryMoodId > 0 &&
+                            !DateHasEntry &&
+                            !IsSaving;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!AuthService.IsAuthenticated)
+        {
+            Navigation.NavigateTo("/");
+            return;
+        }
+
+        try
+        {
+            var theme = await SettingsService.GetThemeAsync();
+            IsDarkTheme = theme == "dark";
+
+            Moods = await MoodService.GetAllMoodsAsync();
+            Tags = await TagService.GetAllTagsAsync();
+
+            if (EntryId.HasValue)
+            {
+                CurrentEntry = await JournalService.GetEntryByIdAsync(EntryId.Value);
+                if (CurrentEntry == null)
+                {
+                    Navigation.NavigateTo("/journal");
+                    return;
+                }
+                LoadEntryData();
+            }
+            else
+            {
+                IsEditing = true;
+                await CheckDateForEntry();
+            }
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"Error loading entry: {ex.Message}";
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+
+    private void LoadEntryData()
+    {
+        if (CurrentEntry == null) return;
+
+        Title = CurrentEntry.Title;
+        Content = CurrentEntry.Content;
+        EntryDate = CurrentEntry.EntryDate;
+        PrimaryMoodId = CurrentEntry.PrimaryMoodId;
+        SecondaryMood1Id = CurrentEntry.SecondaryMood1Id;
+        SecondaryMood2Id = CurrentEntry.SecondaryMood2Id;
+        SelectedTagIds = CurrentEntry.JournalEntryTags.Select(jet => jet.TagId).ToList();
+    }
+
+    private async Task CheckDateForEntry()
+    {
+        if (IsNewEntry)
+        {
+            DateHasEntry = await JournalService.EntryExistsForDateAsync(EntryDate);
+        }
+    }
+
+    private async Task SaveEntry()
+    {
+        ErrorMessage = "";
+        SuccessMessage = "";
+
+        if (!CanSave)
+        {
+            ErrorMessage = "Please fill in all required fields.";
+            return;
+        }
+
+        IsSaving = true;
+
+        try
+        {
+            if (IsNewEntry)
+            {
+                var newEntry = new JournalEntry
+                {
+                    Title = Title,
+                    Content = Content,
+                    EntryDate = EntryDate.Date,
+                    PrimaryMoodId = PrimaryMoodId,
+                    SecondaryMood1Id = SecondaryMood1Id,
+                    SecondaryMood2Id = SecondaryMood2Id
+                };
+
+                CurrentEntry = await JournalService.CreateEntryAsync(newEntry);
+                await TagService.UpdateEntryTagsAsync(CurrentEntry.Id, SelectedTagIds);
+
+                SuccessMessage = "Entry created successfully!";
+                await Task.Delay(1000);
+                Navigation.NavigateTo($"/entry/{CurrentEntry.Id}");
+            }
+            else
+            {
+                CurrentEntry!.Title = Title;
+                CurrentEntry.Content = Content;
+                CurrentEntry.PrimaryMoodId = PrimaryMoodId;
+                CurrentEntry.SecondaryMood1Id = SecondaryMood1Id;
+                CurrentEntry.SecondaryMood2Id = SecondaryMood2Id;
+
+                CurrentEntry = await JournalService.UpdateEntryAsync(CurrentEntry);
+                await TagService.UpdateEntryTagsAsync(CurrentEntry.Id, SelectedTagIds);
+
+                // Reload to get updated tags
+                CurrentEntry = await JournalService.GetEntryByIdAsync(CurrentEntry.Id);
+                LoadEntryData();
+
+                SuccessMessage = "Entry updated successfully!";
+                IsEditing = false;
+            }
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"Error saving entry: {ex.Message}";
+        }
+        finally
+        {
+            IsSaving = false;
+        }
+    }
+
+    private void StartEditing()
+    {
+        IsEditing = true;
+    }
+
+    private void Cancel()
+    {
+        if (IsNewEntry)
+        {
+            Navigation.NavigateTo("/journal");
+        }
+        else
+        {
+            LoadEntryData();
+            IsEditing = false;
+            ErrorMessage = "";
+        }
+    }
+
+    private void DeleteEntry()
+    {
+        ShowDeleteConfirm = true;
+    }
+
+    private void CancelDelete()
+    {
+        ShowDeleteConfirm = false;
+    }
+
+    private async Task ConfirmDelete()
+    {
+        try
+        {
+            if (CurrentEntry != null)
+            {
+                await JournalService.DeleteEntryAsync(CurrentEntry.Id);
+                Navigation.NavigateTo("/journal");
+            }
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"Error deleting entry: {ex.Message}";
+            ShowDeleteConfirm = false;
+        }
+    }
+
+    private void GoBack()
+    {
+        Navigation.NavigateTo("/journal");
+    }
+
+    private async Task HandleTagCreated(Tag newTag)
+    {
+        try
+        {
+            var createdTag = await TagService.CreateTagAsync(newTag);
+            Tags.Add(createdTag);
+            SelectedTagIds.Add(createdTag.Id);
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"Error creating tag: {ex.Message}";
+        }
+    }
+
+    private string RenderMarkdown(string markdown)
+    {
+        if (string.IsNullOrEmpty(markdown))
+        {
+            return "<p>No content</p>";
+        }
+
+        return Markdig.Markdown.ToHtml(markdown);
+    }
+}
+
+<style>
+    .entry-page {
+        padding: 24px;
+        max-width: 900px;
+        margin: 0 auto;
+    }
+
+    .page-header {
+        display: flex;
+        align-items: center;
+        gap: 16px;
+        margin-bottom: 24px;
+        flex-wrap: wrap;
+    }
+
+    .page-header h1 {
+        flex: 1;
+        margin: 0;
+        color: #333;
+    }
+
+    .dark-theme .page-header h1 {
+        color: #e0e0e0;
+    }
+
+    .back-btn {
+        background: none;
+        border: none;
+        color: #512BD4;
+        font-size: 16px;
+        cursor: pointer;
+        padding: 8px;
+    }
+
+    .header-actions {
+        display: flex;
+        gap: 8px;
+    }
+
+    .btn {
+        padding: 10px 20px;
+        border: none;
+        border-radius: 8px;
+        font-size: 14px;
+        font-weight: 600;
+        cursor: pointer;
+        transition: all 0.2s;
+    }
+
+    .btn-primary {
+        background: #512BD4;
+        color: #fff;
+    }
+
+    .btn-primary:hover:not(:disabled) {
+        background: #4024a8;
+    }
+
+    .btn-primary:disabled {
+        opacity: 0.6;
+        cursor: not-allowed;
+    }
+
+    .btn-secondary {
+        background: #f0f0f0;
+        color: #333;
+    }
+
+    .dark-theme .btn-secondary {
+        background: #3d3d3d;
+        color: #e0e0e0;
+    }
+
+    .btn-danger {
+        background: #e74c3c;
+        color: #fff;
+    }
+
+    .btn-danger:hover {
+        background: #c0392b;
+    }
+
+    .entry-form {
+        background: #fff;
+        border-radius: 12px;
+        padding: 24px;
+        box-shadow: 0 2px 8px rgba(0,0,0,0.08);
+    }
+
+    .dark-theme .entry-form {
+        background: #1e1e1e;
+    }
+
+    .form-section {
+        margin-bottom: 24px;
+        padding-bottom: 24px;
+        border-bottom: 1px solid #eee;
+    }
+
+    .form-section:last-child {
+        border-bottom: none;
+        margin-bottom: 0;
+    }
+
+    .dark-theme .form-section {
+        border-color: #444;
+    }
+
+    .form-group {
+        margin-bottom: 16px;
+    }
+
+    .form-group label {
+        display: block;
+        font-weight: 600;
+        margin-bottom: 8px;
+        color: #333;
+    }
+
+    .dark-theme .form-group label {
+        color: #e0e0e0;
+    }
+
+    .required {
+        color: #e74c3c;
+    }
+
+    .form-input {
+        width: 100%;
+        padding: 12px 16px;
+        border: 1px solid #ddd;
+        border-radius: 8px;
+        font-size: 16px;
+    }
+
+    .form-input:focus {
+        outline: none;
+        border-color: #512BD4;
+    }
+
+    .dark-theme .form-input {
+        background: #2d2d2d;
+        border-color: #444;
+        color: #e0e0e0;
+    }
+
+    .date-display {
+        font-size: 16px;
+        color: #512BD4;
+        font-weight: 500;
+    }
+
+    .title-display {
+        margin: 0;
+        color: #333;
+    }
+
+    .dark-theme .title-display {
+        color: #e0e0e0;
+    }
+
+    .field-warning {
+        display: block;
+        margin-top: 8px;
+        color: #e67e22;
+        font-size: 13px;
+    }
+
+    .content-display {
+        background: #f9f9f9;
+        padding: 20px;
+        border-radius: 8px;
+        line-height: 1.6;
+    }
+
+    .dark-theme .content-display {
+        background: #2d2d2d;
+        color: #e0e0e0;
+    }
+
+    .content-display h1,
+    .content-display h2,
+    .content-display h3 {
+        color: #512BD4;
+    }
+
+    .entry-meta {
+        display: flex;
+        flex-wrap: wrap;
+        gap: 16px;
+        color: #888;
+        font-size: 13px;
+        padding-top: 16px;
+    }
+
+    .error-banner {
+        background: #ffeaea;
+        color: #e74c3c;
+        padding: 12px 16px;
+        border-radius: 8px;
+        margin-bottom: 16px;
+    }
+
+    .dark-theme .error-banner {
+        background: #3d2525;
+    }
+
+    .success-banner {
+        background: #e8f8e8;
+        color: #27ae60;
+        padding: 12px 16px;
+        border-radius: 8px;
+        margin-bottom: 16px;
+    }
+
+    .dark-theme .success-banner {
+        background: #253d25;
+    }
+
+    .delete-confirm {
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        padding: 40px;
+    }
+
+    .confirm-box {
+        background: #fff;
+        padding: 40px;
+        border-radius: 16px;
+        text-align: center;
+        max-width: 400px;
+        box-shadow: 0 4px 20px rgba(0,0,0,0.1);
+    }
+
+    .dark-theme .confirm-box {
+        background: #1e1e1e;
+    }
+
+    .confirm-icon {
+        font-size: 48px;
+    }
+
+    .confirm-box h2 {
+        margin: 16px 0 8px;
+        color: #333;
+    }
+
+    .dark-theme .confirm-box h2 {
+        color: #e0e0e0;
+    }
+
+    .confirm-box p {
+        color: #666;
+        margin-bottom: 24px;
+    }
+
+    .dark-theme .confirm-box p {
+        color: #aaa;
+    }
+
+    .confirm-actions {
+        display: flex;
+        gap: 12px;
+        justify-content: center;
+    }
+
+    .loading {
+        text-align: center;
+        padding: 60px;
+    }
+
+    .spinner {
+        width: 40px;
+        height: 40px;
+        border: 4px solid #f3f3f3;
+        border-top: 4px solid #512BD4;
+        border-radius: 50%;
+        margin: 0 auto 16px;
+        animation: spin 1s linear infinite;
+    }
+
+    @@keyframes spin {
+        0% { transform: rotate(0deg); }
+        100% { transform: rotate(360deg); }
+    }
+</style>

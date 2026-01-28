@@ -1,0 +1,263 @@
+@page "/calendar"
+
+@inject IJournalService JournalService
+@inject IStreakService StreakService
+@inject ISettingsService SettingsService
+@inject IAuthService AuthService
+@inject NavigationManager Navigation
+
+<div class="p-6 max-w-6xl mx-auto">
+
+    <!-- HEADER -->
+    <h1 class="text-2xl font-bold mb-6 text-black">
+        📅 Calendar Overview
+    </h1>
+
+    @if (IsLoading)
+    {
+        <div class="flex flex-col items-center py-20 text-gray-600">
+            <div class="w-10 h-10 border-4 border-gray-300 border-t-black rounded-full animate-spin mb-4"></div>
+            <p>Loading calendar...</p>
+        </div>
+    }
+    else
+    {
+        <div class="grid grid-cols-1 lg:grid-cols-2 gap-6">
+
+            <!-- LEFT PANEL - Calendar -->
+            <div class="space-y-6">
+
+                <!-- Calendar Card -->
+                <div class="bg-white rounded-lg border border-gray-300 p-4">
+                    <CalendarView @bind-SelectedDate="SelectedDate"
+                                  EntryDates="EntryDates"
+                                  OnMonthChanged="LoadMonthData"
+                                  IsDarkTheme="false" />
+                </div>
+
+                <!-- Stats -->
+                <div class="grid grid-cols-2 gap-4">
+                    <div class="rounded-lg bg-black text-white p-4">
+                        <div class="text-3xl font-bold">@MonthEntries.Count</div>
+                        <div class="text-sm opacity-80">Entries This Month</div>
+                    </div>
+
+                    <div class="rounded-lg bg-gray-700 text-white p-4">
+                        <div class="text-3xl font-bold">@MissedDaysCount</div>
+                        <div class="text-sm opacity-80">Missed Days</div>
+                    </div>
+                </div>
+            </div>
+
+            <!-- RIGHT PANEL - Entry Details -->
+            <div class="bg-white rounded-lg border border-gray-300 p-6">
+
+                @if (SelectedDate.HasValue)
+                {
+                    <h2 class="text-lg font-semibold mb-4 text-black">
+                        @SelectedDate.Value.ToString("dddd, MMMM dd, yyyy")
+                    </h2>
+
+                    @if (SelectedEntry != null)
+                    {
+                        <!-- Entry Card -->
+                        <div class="bg-gray-50 rounded-lg p-5 mb-6 border border-gray-200 space-y-4">
+
+                            <!-- Mood + Title -->
+                            <div class="flex items-center gap-3">
+                                <div class="text-2xl px-3 py-2 rounded-lg"
+                                     style="background-color:@(SelectedEntry.PrimaryMood?.Color ?? "#e5e7eb")">
+                                    @(SelectedEntry.PrimaryMood?.Emoji ?? "😐")
+                                </div>
+                                <h3 class="font-bold text-lg text-black">
+                                    @SelectedEntry.Title
+                                </h3>
+                            </div>
+
+                            <!-- Content Preview -->
+                            <div class="text-gray-700 text-sm leading-relaxed">
+                                @((MarkupString)RenderMarkdown(GetPreview(SelectedEntry.Content)))
+                            </div>
+
+                            <!-- Tags -->
+                            @if (SelectedEntry.JournalEntryTags != null && SelectedEntry.JournalEntryTags.Any())
+                            {
+                                <div class="flex flex-wrap gap-2">
+                                    @foreach (var tag in SelectedEntry.JournalEntryTags)
+                                    {
+                                        <span class="px-3 py-1 rounded-full text-xs font-medium text-white"
+                                              style="background-color:@(tag.Tag?.Color ?? "#6b7280")">
+                                            #@(tag.Tag?.Name ?? "tag")
+                                        </span>
+                                    }
+                                </div>
+                            }
+
+                            <!-- Buttons -->
+                            <div class="flex gap-3 pt-2">
+                                <button class="px-4 py-2 rounded-lg bg-black text-white font-medium hover:bg-gray-800"
+                                        @onclick="ViewFullEntry">
+                                    View Full Entry
+                                </button>
+
+                                <button class="px-4 py-2 rounded-lg bg-gray-200 text-black font-medium hover:bg-gray-300"
+                                        @onclick="EditEntry">
+                                    Edit Entry
+                                </button>
+                            </div>
+                        </div>
+                    }
+                    else
+                    {
+                        <!-- Empty State -->
+                        <div class="text-center py-10 text-gray-500">
+                            <div class="text-5xl mb-4">🌙</div>
+                            <p class="mb-4 text-lg">No entry for this day</p>
+
+                            @if (SelectedDate.Value.Date <= DateTime.Today)
+                            {
+                                <button class="px-4 py-2 bg-black text-white rounded-lg font-medium hover:bg-gray-800"
+                                        @onclick="CreateEntryForDate">
+                                    Create Entry
+                                </button>
+                            }
+                        </div>
+                    }
+                }
+                else
+                {
+                    <div class="text-center py-10 text-gray-500">
+                        Select a date to view entry
+                    </div>
+                }
+
+                <!-- Month Entries List -->
+                <div class="mt-6 pt-4 border-t border-gray-200">
+                    <h3 class="font-semibold mb-4 text-black">
+                        Entries in @CurrentMonth.ToString("MMMM yyyy")
+                    </h3>
+
+                    @if (MonthEntries.Any())
+                    {
+                        <div class="space-y-2 max-h-64 overflow-y-auto">
+                            @foreach (var entry in MonthEntries)
+                            {
+                                <div class="flex items-center gap-3 p-3 rounded-lg cursor-pointer transition
+                                            @(SelectedDate?.Date == entry.EntryDate.Date
+                                                ? "bg-gray-200 border-l-4 border-black"
+                                                : "bg-gray-50 hover:bg-gray-100")"
+                                     @onclick="() => SelectEntry(entry)">
+
+                                    <span class="font-bold text-black w-8">
+                                        @entry.EntryDate.ToString("dd")
+                                    </span>
+
+                                    <span class="px-2 py-1 rounded text-sm"
+                                          style="background-color:@(entry.PrimaryMood?.Color ?? "#e5e7eb")">
+                                        @(entry.PrimaryMood?.Emoji ?? "😐")
+                                    </span>
+
+                                    <span class="flex-1 truncate text-gray-800">
+                                        @entry.Title
+                                    </span>
+                                </div>
+                            }
+                        </div>
+                    }
+                    else
+                    {
+                        <p class="text-center text-gray-500">
+                            No entries this month
+                        </p>
+                    }
+                </div>
+
+            </div>
+        </div>
+    }
+</div>
+
+@code {
+    private DateTime? SelectedDate { get; set; } = DateTime.Today;
+    private DateTime CurrentMonth { get; set; } = DateTime.Today;
+    private List<DateTime> EntryDates { get; set; } = new();
+    private List<JournalEntry> MonthEntries { get; set; } = new();
+    private JournalEntry? SelectedEntry { get; set; }
+    private int MissedDaysCount { get; set; }
+
+    private bool IsLoading { get; set; } = true;
+    private bool IsDarkTheme { get; set; } = false;
+
+    protected override async Task OnInitializedAsync()
+    {
+        if (!AuthService.IsAuthenticated)
+        {
+            Navigation.NavigateTo("/");
+            return;
+        }
+
+        try
+        {
+            var theme = await SettingsService.GetThemeAsync();
+            IsDarkTheme = theme == "dark";
+
+            await LoadMonthData((CurrentMonth.Year, CurrentMonth.Month));
+            await LoadSelectedDateEntry();
+        }
+        finally
+        {
+            IsLoading = false;
+        }
+    }
+
+    private async Task LoadMonthData((int Year, int Month) month)
+    {
+        CurrentMonth = new DateTime(month.Year, month.Month, 1);
+
+        EntryDates = await StreakService.GetEntryDatesForMonthAsync(month.Year, month.Month);
+        MonthEntries = await JournalService.GetEntriesForMonthAsync(month.Year, month.Month);
+
+        var daysInMonth = DateTime.DaysInMonth(month.Year, month.Month);
+        var today = DateTime.Today;
+        var lastDay = new DateTime(month.Year, month.Month, daysInMonth);
+        var endDate = lastDay > today ? today : lastDay;
+        var startDate = new DateTime(month.Year, month.Month, 1);
+
+        MissedDaysCount = startDate <= today
+            ? await StreakService.GetMissedDaysCountAsync(startDate, endDate)
+            : 0;
+    }
+
+    private async Task LoadSelectedDateEntry()
+    {
+        SelectedEntry = SelectedDate.HasValue
+            ? await JournalService.GetEntryByDateAsync(SelectedDate.Value)
+            : null;
+    }
+
+    private async Task SelectEntry(JournalEntry entry)
+    {
+        SelectedDate = entry.EntryDate;
+        SelectedEntry = entry;
+        await Task.CompletedTask;
+    }
+
+    private void ViewFullEntry()
+        => Navigation.NavigateTo($"/entry/{SelectedEntry?.Id}");
+
+    private void EditEntry()
+        => Navigation.NavigateTo($"/entry/{SelectedEntry?.Id}?edit=true");
+
+    private void CreateEntryForDate()
+        => Navigation.NavigateTo($"/entry/new?date={SelectedDate:yyyy-MM-dd}");
+
+    private string RenderMarkdown(string markdown)
+        => string.IsNullOrEmpty(markdown)
+            ? "<p>No content</p>"
+            : Markdig.Markdown.ToHtml(markdown);
+
+    private static string GetPreview(string content)
+        => string.IsNullOrEmpty(content)
+            ? ""
+            : content.Length > 300 ? content[..300] + "..." : content;
+}

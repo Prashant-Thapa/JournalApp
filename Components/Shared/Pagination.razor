@@ -1,0 +1,189 @@
+@*
+    Pagination Component
+    For navigating paginated content
+*@
+
+<div class="pagination @(IsDarkTheme ? "dark-theme" : "")">
+    <button type="button" 
+            class="page-btn prev" 
+            @onclick="PreviousPage"
+            disabled="@(CurrentPage <= 1)">
+        ‹ Previous
+    </button>
+
+    <div class="page-numbers">
+        @foreach (var pageNum in GetPageNumbers())
+        {
+            if (pageNum == -1)
+            {
+                <span class="page-ellipsis">...</span>
+            }
+            else
+            {
+                <button type="button" 
+                        class="page-btn number @(pageNum == CurrentPage ? "active" : "")"
+                        @onclick="() => GoToPage(pageNum)">
+                    @pageNum
+                </button>
+            }
+        }
+    </div>
+
+    <button type="button" 
+            class="page-btn next" 
+            @onclick="NextPage"
+            disabled="@(CurrentPage >= TotalPages)">
+        Next ›
+    </button>
+</div>
+
+<div class="pagination-info">
+    Showing @((CurrentPage - 1) * PageSize + 1) - @Math.Min(CurrentPage * PageSize, TotalItems) of @TotalItems entries
+</div>
+
+@code {
+    [Parameter] public int CurrentPage { get; set; } = 1;
+    [Parameter] public int TotalItems { get; set; }
+    [Parameter] public int PageSize { get; set; } = 10;
+    [Parameter] public EventCallback<int> OnPageChanged { get; set; }
+    [Parameter] public bool IsDarkTheme { get; set; } = false;
+
+    private int TotalPages => (int)Math.Ceiling((double)TotalItems / PageSize);
+
+    private async Task PreviousPage()
+    {
+        if (CurrentPage > 1)
+        {
+            await GoToPage(CurrentPage - 1);
+        }
+    }
+
+    private async Task NextPage()
+    {
+        if (CurrentPage < TotalPages)
+        {
+            await GoToPage(CurrentPage + 1);
+        }
+    }
+
+    private async Task GoToPage(int page)
+    {
+        CurrentPage = page;
+        await OnPageChanged.InvokeAsync(page);
+    }
+
+    private List<int> GetPageNumbers()
+    {
+        var pages = new List<int>();
+
+        if (TotalPages <= 7)
+        {
+            for (int i = 1; i <= TotalPages; i++)
+            {
+                pages.Add(i);
+            }
+        }
+        else
+        {
+            pages.Add(1);
+
+            if (CurrentPage > 3)
+            {
+                pages.Add(-1); // Ellipsis
+            }
+
+            int start = Math.Max(2, CurrentPage - 1);
+            int end = Math.Min(TotalPages - 1, CurrentPage + 1);
+
+            for (int i = start; i <= end; i++)
+            {
+                pages.Add(i);
+            }
+
+            if (CurrentPage < TotalPages - 2)
+            {
+                pages.Add(-1); // Ellipsis
+            }
+
+            pages.Add(TotalPages);
+        }
+
+        return pages;
+    }
+}
+
+<style>
+    .pagination {
+        display: flex;
+        justify-content: center;
+        align-items: center;
+        gap: 8px;
+        padding: 16px 0;
+    }
+
+    .page-numbers {
+        display: flex;
+        gap: 4px;
+    }
+
+    .page-btn {
+        padding: 8px 16px;
+        border: 1px solid #ddd;
+        background: #fff;
+        border-radius: 6px;
+        cursor: pointer;
+        font-size: 14px;
+        transition: all 0.2s;
+    }
+
+    .page-btn:hover:not(:disabled):not(.active) {
+        border-color: #512BD4;
+        color: #512BD4;
+    }
+
+    .page-btn:disabled {
+        opacity: 0.5;
+        cursor: not-allowed;
+    }
+
+    .page-btn.number {
+        padding: 8px 12px;
+        min-width: 36px;
+    }
+
+    .page-btn.active {
+        background: #512BD4;
+        color: #fff;
+        border-color: #512BD4;
+    }
+
+    .page-ellipsis {
+        padding: 8px 4px;
+        color: #888;
+    }
+
+    .dark-theme .page-btn {
+        background: #2d2d2d;
+        border-color: #444;
+        color: #e0e0e0;
+    }
+
+    .dark-theme .page-btn:hover:not(:disabled):not(.active) {
+        background: #3d3d3d;
+    }
+
+    .dark-theme .page-btn.active {
+        background: #512BD4;
+    }
+
+    .pagination-info {
+        text-align: center;
+        color: #666;
+        font-size: 14px;
+        padding-bottom: 8px;
+    }
+
+    .dark-theme .pagination-info {
+        color: #aaa;
+    }
+</style>

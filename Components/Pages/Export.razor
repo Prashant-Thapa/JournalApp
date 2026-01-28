@@ -1,0 +1,179 @@
+@page "/export"
+@using MauiApp1.Models
+@inject IJournalService JournalService
+@inject PdfExportService PdfExportService
+
+<div class="max-w-5xl mx-auto p-6 text-black-900 dark:text-black-100">
+
+    <h1 class="text-3xl font-bold mb-8">📤 Export Journal Entries</h1>
+
+    <!-- DATE RANGE CARD -->
+    <div class="bg-white dark:bg-zinc-900 rounded-2xl shadow-sm border border-gray-200 dark:border-zinc-800 p-6 mb-8 space-y-6">
+
+        <div class="grid md:grid-cols-2 gap-6">
+            <div class="flex flex-col gap-2">
+                <label class="text-sm font-semibold">Start Date</label>
+                <input type="date" @bind="StartDate"
+                       class="px-3 py-2 rounded-lg border border-gray-300 dark:border-zinc-700 bg-white dark:bg-zinc-800" />
+            </div>
+
+            <div class="flex flex-col gap-2">
+                <label class="text-sm font-semibold">End Date</label>
+                <input type="date" @bind="EndDate"
+                       class="px-3 py-2 rounded-lg border border-gray-300 dark:border-zinc-700 bg-white dark:bg-zinc-800" />
+            </div>
+        </div>
+
+        <div class="flex flex-wrap gap-4">
+            <button @onclick="LoadEntries"
+                    class="px-5 py-2.5 bg-indigo-600 text-white rounded-xl font-semibold shadow hover:bg-indigo-700 transition">
+                Load Entries
+            </button>
+
+            <button @onclick="ExportPdf"
+                    disabled="@(Entries == null || !Entries.Any())"
+                    class="px-5 py-2.5 bg-emerald-600 text-white rounded-xl font-semibold shadow hover:bg-emerald-700 transition disabled:opacity-40">
+                📄 Export to File
+            </button>
+        </div>
+    </div>
+
+    <!-- MESSAGES -->
+    @if (!string.IsNullOrEmpty(ErrorMessage))
+    {
+        <div class="mb-6 p-4 rounded-xl bg-red-100 text-red-700 border border-red-300">
+            ❌ @ErrorMessage
+        </div>
+    }
+
+    @if (!string.IsNullOrEmpty(SuccessMessage))
+    {
+        <div class="mb-6 p-4 rounded-xl bg-green-100 text-green-700 border border-green-300">
+            ✅ @SuccessMessage
+        </div>
+    }
+
+    <!-- RESULTS -->
+    @if (Entries == null)
+    {
+        <div class="text-center text-gray-500 dark:text-gray-400 py-12">
+            Select a date range and click <b>Load Entries</b>.
+        </div>
+    }
+    else if (!Entries.Any())
+    {
+        <div class="text-center text-gray-500 dark:text-gray-400 py-12">
+            No journal entries found in this date range.
+        </div>
+    }
+    else
+    {
+        <h2 class="text-xl font-semibold mb-4">📝 Entries Found: @Entries.Count</h2>
+
+        <div class="space-y-5">
+            @foreach (var entry in Entries)
+            {
+                <div class="bg-white dark:bg-zinc-900 border border-gray-200 dark:border-zinc-800 rounded-2xl shadow-sm p-5 space-y-3">
+
+                    <div class="flex justify-between items-start">
+                        <h3 class="text-lg font-bold">@entry.Title</h3>
+                        <span class="text-sm text-gray-500">@entry.EntryDate.ToShortDateString()</span>
+                    </div>
+
+                    <div class="text-sm text-gray-600 dark:text-gray-400 space-y-1">
+                        <p><b>Primary Mood:</b> @entry.PrimaryMood?.Name</p>
+
+                        <p>
+                            <b>Secondary Moods:</b>
+                            @(entry.SecondaryMood1?.Name ?? "—")
+                            @(entry.SecondaryMood2 != null ? ", " + entry.SecondaryMood2.Name : "")
+                        </p>
+
+                        <p><b>Word Count:</b> @entry.WordCount</p>
+
+                        <p>
+                            <b>Tags:</b>
+                            @if (entry.JournalEntryTags != null && entry.JournalEntryTags.Any())
+                            {
+                                @string.Join(", ", entry.JournalEntryTags.Where(t => t.Tag != null).Select(t => t.Tag!.Name))
+                            }
+                            else
+                            {
+                                <span>None</span>
+                            }
+                        </p>
+                    </div>
+
+                    <details class="pt-2">
+    <summary class="cursor-pointer text-indigo-600 dark:text-indigo-400 font-semibold">
+        View Content
+    </summary>
+
+    <div class="mt-2 p-3 rounded-lg 
+                bg-gray-50 dark:bg-zinc-800 
+                text-gray-800 dark:text-gray-200 
+                text-sm whitespace-pre-wrap">
+        @entry.Content
+    </div>
+</details>
+
+
+                </div>
+            }
+        </div>
+    }
+</div>
+
+@code {
+    private DateTime StartDate { get; set; } = DateTime.Today.AddDays(-7);
+    private DateTime EndDate { get; set; } = DateTime.Today;
+
+    private List<JournalEntry>? Entries;
+    private string? ErrorMessage;
+    private string? SuccessMessage;
+
+    private async Task LoadEntries()
+    {
+        ErrorMessage = null;
+        SuccessMessage = null;
+
+        try
+        {
+            Entries = await JournalService.GetEntriesByDateRangeAsync(StartDate, EndDate);
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"Failed to load entries: {ex.Message}";
+            Console.WriteLine($"Load Error: {ex}");
+        }
+    }
+
+    private async Task ExportPdf()
+    {
+        ErrorMessage = null;
+        SuccessMessage = null;
+
+        if (Entries == null || !Entries.Any())
+        {
+            ErrorMessage = "No entries to export.";
+            return;
+        }
+
+        try
+        {
+            var exportBytes = PdfExportService.GenerateJournalPdf(Entries, StartDate, EndDate);
+
+            var fileName = $"JournalExport_{DateTime.Now:yyyyMMddHHmmss}.txt";
+            var filePath = Path.Combine(FileSystem.Current.AppDataDirectory, fileName);
+
+            await File.WriteAllBytesAsync(filePath, exportBytes);
+
+            SuccessMessage = $"Export saved to: {filePath}";
+        }
+        catch (Exception ex)
+        {
+            ErrorMessage = $"Failed to export: {ex.Message}";
+            Console.WriteLine($"Export Error: {ex}");
+        }
+    }
+}
